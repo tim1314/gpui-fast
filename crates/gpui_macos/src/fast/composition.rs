@@ -22,12 +22,12 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use gpui_util::collections::{FxHashMap, FxHashSet};
 use gpui::{
     Bounds, ComposedScene, ComposedSceneLayer, CompositionSurfaceId, DevicePixels,
     PlatformCompositionSurface, PlatformCompositionSurfaceContent, PlatformSurfaceAttachment,
     Point, Scene, Size, px,
 };
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use objc2::{
     class, msg_send,
     runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},

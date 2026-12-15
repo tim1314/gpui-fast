@@ -1789,7 +1789,9 @@ impl App {
         })
     }
 
-    pub(crate) fn open_window_sync<V: 'static + Render>(
+    /// Arke: opens a window and returns once it is built and its first frame drawn, for callers
+    /// that cannot await (the window is made on the current thread, as with gpui-pre).
+    pub fn open_window_sync<V: 'static + Render>(
         &mut self,
         options: crate::WindowOptions,
         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
@@ -2326,6 +2328,18 @@ impl App {
     /// Returns whether the user has configured scrollbars to auto-hide at the platform level.
     pub fn should_auto_hide_scrollbars(&self) -> bool {
         self.platform.should_auto_hide_scrollbars()
+    }
+
+    /// Returns how far the pointer must move after a press before it becomes a drag, per axis,
+    /// following the platform's setting.
+    pub fn drag_threshold(&self) -> crate::Size<Pixels> {
+        self.platform.drag_threshold()
+    }
+
+    /// Hides the mouse cursor until it moves over one of the app's windows again (a video
+    /// player's controls fading out in fullscreen take the pointer with them).
+    pub fn hide_cursor_until_mouse_moves(&self) {
+        self.platform.hide_cursor_until_mouse_moves();
     }
 
     /// Restarts the application.

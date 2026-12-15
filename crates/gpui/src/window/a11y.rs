@@ -256,6 +256,14 @@ impl A11y {
         }
     }
 
+    /// Arke: see `StatefulInteractiveElement::a11y_focus_override`.
+    pub(crate) fn set_focus_override(&mut self, node_id: NodeId) {
+        crate::fast::a11y::A11yLog::focus_override(&mut self.nodes.fast, node_id);
+        if self.nodes.has_node(node_id) {
+            self.nodes.focus_override = Some(node_id);
+        }
+    }
+
     pub(crate) fn set_active_descendant(&mut self, node_id: NodeId) {
         crate::fast::a11y::A11yLog::active_descendant(&mut self.nodes.fast, node_id);
         // The active descendant must be a descendant of the focused container,
@@ -387,6 +395,14 @@ pub(crate) struct A11yNodeBuilder {
     /// pattern, which allows a focused container to act as if a descendant is
     /// focused.
     pub(crate) active_descendant: Option<NodeId>,
+    /// Arke: a node reported as focused wherever the focus is, while something has it (see
+    /// `StatefulInteractiveElement::a11y_focus_override`). Wins over `active_descendant`.
+    pub(crate) focus_override: Option<NodeId>,
+    /// Arke: nodes named this frame (see `StatefulInteractiveElement::a11y_key`).
+    named: FxHashMap<SharedString, NodeId>,
+    /// Arke: nodes put under another node (see `StatefulInteractiveElement::a11y_parent`), as
+    /// (node, the parent it was pushed under, its new parent). Applied in [`Self::finalize`].
+    moves: Vec<(NodeId, NodeId, NodeId)>,
     #[cfg(debug_assertions)]
     pub(crate) node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
     pub(crate) fast: crate::fast::a11y::A11yLog,
@@ -401,6 +417,9 @@ impl A11yNodeBuilder {
             seen_ids: FxHashSet::default(),
             focus: None,
             active_descendant: None,
+            focus_override: None,
+            named: FxHashMap::default(),
+            moves: Vec::new(),
             #[cfg(debug_assertions)]
             node_info: FxHashMap::default(),
             fast: Default::default(),
@@ -411,6 +430,74 @@ impl A11yNodeBuilder {
     #[cfg(debug_assertions)]
     pub(crate) fn record_node_info(&mut self, id: NodeId, info: debug::NodeDebugInfo) {
         self.node_info.insert(id, info);
+    }
+
+    /// Arke: whether `id` is the node on top of the stack, i.e. the element being prepainted
+    /// pushed it.
+    pub(crate) fn is_current(&self, id: NodeId) -> bool {
+        self.ids_stack.len() > 1 && self.ids_stack.last() == Some(&id)
+    }
+
+    /// Arke: names the current node `key` for the rest of this frame (a later node with the same
+    /// key takes the name).
+    pub(crate) fn name_current(&mut self, key: SharedString) {
+        if let Some(&id) = self.ids_stack.last() {
+            self.named.insert(key, id);
+        }
+    }
+
+    /// Arke: makes the current node a child of the node named `key` (see [`Self::name_current`])
+    /// instead of its parent on the stack, at the end of the frame. Does nothing when no node has
+    /// that name yet. A named node was pushed before the current one, so this makes no cycle.
+    pub(crate) fn move_current_under(&mut self, key: &SharedString) {
+        let len = self.ids_stack.len();
+        if len < 2 {
+            return;
+        }
+        let (id, from) = (self.ids_stack[len - 1], self.ids_stack[len - 2]);
+        if let Some(&to) = self.named.get(key)
+            && to != from
+            && to != id
+        {
+            self.moves.push((id, from, to));
+        }
+    }
+
+    /// Arke: applies [`Self::move_current_under`]: takes each moved node out of its parent's
+    /// children and appends it to its new parent's, in the order they were drawn.
+    fn apply_moves(&mut self) {
+        if self.moves.is_empty() {
+            return;
+        }
+        let moves = std::mem::take(&mut self.moves);
+        let at: FxHashMap<NodeId, usize> = self
+            .all_nodes
+            .iter()
+            .enumerate()
+            .map(|(ix, (id, _))| (*id, ix))
+            .collect();
+        let moves: Vec<(NodeId, usize, usize)> = moves
+            .into_iter()
+            .filter_map(|(id, from, to)| Some((id, *at.get(&from)?, *at.get(&to)?)))
+            .collect();
+        let moved: FxHashSet<NodeId> = moves.iter().map(|(id, _, _)| *id).collect();
+        // Out of the old parents first: a node can be both a new parent and an old one.
+        let mut emptied = FxHashSet::default();
+        for &(_, from, _) in &moves {
+            if emptied.insert(from) {
+                let node = &mut self.all_nodes[from].1;
+                let kept: Vec<NodeId> = node
+                    .children()
+                    .iter()
+                    .copied()
+                    .filter(|child| !moved.contains(child))
+                    .collect();
+                node.set_children(kept);
+            }
+        }
+        for (id, _, to) in moves {
+            self.all_nodes[to].1.push_child(id);
+        }
     }
 
     #[must_use]
@@ -485,6 +572,8 @@ impl A11yNodeBuilder {
         self.ids_stack.clear();
         self.nodes_stack.clear();
         self.seen_ids.clear();
+        self.named.clear();
+        self.moves.clear();
         #[cfg(debug_assertions)]
         self.node_info.clear();
         let mut root_node = accesskit::Node::new(accesskit::Role::Window);
@@ -496,6 +585,7 @@ impl A11yNodeBuilder {
         self.nodes_stack.push(root_node);
         self.focus = None;
         self.active_descendant = None;
+        self.focus_override = None;
     }
 
     /// Returns whether a node with the given ID has been pushed in this frame.
@@ -568,6 +658,16 @@ impl A11yNodeBuilder {
             if let (Some(id), Some(node)) = (self.ids_stack.pop(), self.nodes_stack.pop()) {
                 self.all_nodes.push((id, node));
             }
+        }
+        self.apply_moves();
+
+        // Arke: an overlay read as focused instead (`a11y_focus_override`), reported like an
+        // active descendant so the debug tree shows it too. Only while something has the focus:
+        // with none, the window has no keyboard and nothing is read as focused.
+        if let Some(id) = self.focus_override.take()
+            && self.focus.is_some()
+        {
+            self.active_descendant = Some(id);
         }
 
         let focus = match self.active_descendant {

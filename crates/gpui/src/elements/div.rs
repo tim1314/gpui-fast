@@ -48,7 +48,6 @@ type StackSafe<T> = stacksafe::StackSafe<T>;
 #[cfg(not(feature = "stacker"))]
 type StackSafe<T> = T;
 
-const DRAG_THRESHOLD: f64 = 2.;
 const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
 const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
 
@@ -1345,6 +1344,20 @@ pub trait InteractiveElement: Sized {
         self.interactivity().focus_visible_style = Some(Box::new(f(StyleRefinement::default())));
         self
     }
+
+    /// Arke: calls `listener` with this element's bounds each time it is prepainted while it has
+    /// focus, so the app can bring a control that Tab moved to into view. Requires that the
+    /// element is focusable.
+    fn on_focused_bounds(
+        mut self,
+        listener: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().focused_bounds_listener = Some(Box::new(listener));
+        self
+    }
 }
 
 /// A trait for elements that want to use the standard GPUI interactivity features
@@ -1399,6 +1412,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Arke: the access key that activates this element while its menu (or dialog) is open,
+    /// such as the underlined letter of a menu item (AccessKit's `access_key`, UI Automation's
+    /// `AccessKey`). Like [`Self::aria_keyshortcuts`], it only tells assistive technology; it
+    /// doesn't bind the key.
+    fn aria_access_key(mut self, key: impl Into<SharedString>) -> Self {
+        self.interactivity().aria.access_key = Some(key.into());
+        self
+    }
+
     /// Report this element as the focused node in the accessibility tree,
     /// overriding the element that holds real keyboard focus — but only while
     /// one of its ancestors actually holds focus.
@@ -1416,6 +1438,34 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// focused, the claim is ignored.
     fn aria_active_descendant(mut self) -> Self {
         self.interactivity().report_active_descendant_focus = true;
+        self
+    }
+
+    /// Arke: reports this element as the focused node in the accessibility tree while it is
+    /// drawn, wherever the keyboard focus is in the window (as long as something has it). For an
+    /// overlay whose keys stay with the element below it on purpose, such as a preview that
+    /// follows a list's cursor: a screen reader reads the overlay instead of what it covers, and
+    /// goes back to the element with the keys once it is gone. Wins over
+    /// [`Self::aria_active_descendant`]; the element drawn last wins. Needs a
+    /// [`role`][Self::role] (and an id) to produce a node.
+    fn a11y_focus_override(mut self) -> Self {
+        self.interactivity().a11y_focus_override = true;
+        self
+    }
+
+    /// Arke: names this element's accessibility node `key` for the rest of the frame, so elements
+    /// drawn after it can be put under it with [`Self::a11y_parent`].
+    fn a11y_key(mut self, key: impl Into<SharedString>) -> Self {
+        self.interactivity().a11y_key = Some(key.into());
+        self
+    }
+
+    /// Arke: makes this element's accessibility node a child of the node named `key` earlier in
+    /// the frame (see [`Self::a11y_key`]) instead of its nearest ancestor's, like `aria-owns` on
+    /// the web: rows of a tree drawn one after another then read as nested. Without such a node
+    /// it stays where it is.
+    fn a11y_parent(mut self, key: impl Into<SharedString>) -> Self {
+        self.interactivity().a11y_parent = Some(key.into());
         self
     }
 
@@ -2218,6 +2268,9 @@ pub(crate) struct AriaProperties {
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
     pub(crate) keyshortcuts: Option<SharedString>,
+    /// Arke: the access key that activates this element while its menu (or dialog) is open,
+    /// such as the underlined letter of a menu item (AccessKit's `access_key`).
+    pub(crate) access_key: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
     pub(crate) toggled: Option<accesskit::Toggled>,
@@ -2310,6 +2363,14 @@ pub struct Interactivity {
     pub(crate) a11y_synthetic_children:
         crate::fast::interactivity::Rare<Box<dyn FnOnce(&mut crate::A11ySubtreeBuilder)>>,
     pub(crate) report_active_descendant_focus: bool,
+    /// Arke: an overlay read as focused while the keys stay below it (`a11y_focus_override`).
+    pub(crate) a11y_focus_override: bool,
+    /// Arke: a name later elements can be put under (`a11y_key`).
+    pub(crate) a11y_key: Option<SharedString>,
+    /// Arke: the name of the node to be put under instead of the nearest ancestor (`a11y_parent`).
+    pub(crate) a11y_parent: Option<SharedString>,
+    /// Arke: called each prepaint while this element has focus (`on_focused_bounds`).
+    pub(crate) focused_bounds_listener: Option<Box<dyn Fn(Bounds<Pixels>, &mut Window, &mut App)>>,
     pub(crate) override_role: Option<accesskit::Role>,
     pub(crate) aria: crate::fast::interactivity::Aria,
 
@@ -2459,6 +2520,11 @@ impl Interactivity {
                         .note_focus_without_node(focus_handle.id, "it has no element id");
                 }
             }
+            if let Some(listener) = self.focused_bounds_listener.as_ref()
+                && focus_handle.is_focused(window)
+            {
+                listener(bounds, window, cx);
+            }
         }
 
         if self.report_active_descendant_focus && window.a11y.is_active() {
@@ -2466,6 +2532,30 @@ impl Interactivity {
                 window
                     .a11y
                     .set_active_descendant(global_id.accesskit_node_id());
+            }
+        }
+
+        // Arke: an overlay read as focused while the keys stay below it (`a11y_focus_override`).
+        if self.a11y_focus_override
+            && window.a11y.is_active()
+            && let Some(global_id) = global_id
+        {
+            window
+                .a11y
+                .set_focus_override(global_id.accesskit_node_id());
+        }
+
+        // Arke: names this element's node and moves it under another (`a11y_key`, `a11y_parent`).
+        if (self.a11y_key.is_some() || self.a11y_parent.is_some())
+            && window.a11y.is_active()
+            && let Some(global_id) = global_id
+            && window.a11y.nodes.is_current(global_id.accesskit_node_id())
+        {
+            if let Some(parent) = self.a11y_parent.take() {
+                window.a11y.nodes.move_current_under(&parent);
+            }
+            if let Some(key) = self.a11y_key.take() {
+                window.a11y.nodes.name_current(key);
             }
         }
         window.with_optional_element_state::<InteractiveElementState, _>(
@@ -2700,6 +2790,8 @@ impl Interactivity {
                                         if let Some(focus_handle) = &self.tracked_focus_handle {
                                             window.next_frame.tab_stops.insert(focus_handle);
                                         }
+                                        let a11y_click =
+                                            self.a11y_click_listeners(global_id, hitbox, window);
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
                                             self.paint_debug_info(
@@ -2749,6 +2841,24 @@ impl Interactivity {
                                                             node_id, action, listener,
                                                         );
                                                     }
+                                                }
+                                                if let Some((listeners, bounds)) = a11y_click {
+                                                    let node_id = global_id.accesskit_node_id();
+                                                    window.on_a11y_action(
+                                                        node_id,
+                                                        accesskit::Action::Click,
+                                                        move |_, window, cx| {
+                                                            let event = ClickEvent::Keyboard(
+                                                                KeyboardClickEvent {
+                                                                    button: KeyboardButton::Enter,
+                                                                    bounds,
+                                                                },
+                                                            );
+                                                            for listener in &listeners {
+                                                                listener(&event, window, cx);
+                                                            }
+                                                        },
+                                                    );
                                                 }
                                             }
                                         }
@@ -2898,6 +3008,33 @@ impl Interactivity {
                 render_debug_text,
             )
         }
+    }
+
+    /// The click listeners an assistive technology's Click runs, with the element's bounds: the
+    /// same click as Enter on the focused element. Without this, Click falls back to a synthetic
+    /// mouse click at the element's position, which misses an element scrolled out of view and
+    /// can land on whatever is drawn there instead. `None` when the element handles Click itself
+    /// (`on_a11y_action`) or has no click listeners.
+    fn a11y_click_listeners(
+        &self,
+        global_id: Option<&GlobalElementId>,
+        hitbox: Option<&Hitbox>,
+        window: &Window,
+    ) -> Option<(Vec<ClickListener>, Bounds<Pixels>)> {
+        if !window.a11y.is_active()
+            || global_id.is_none()
+            || self.click_listeners.is_empty()
+            || self
+                .a11y_action_listeners
+                .iter()
+                .any(|(action, _)| *action == accesskit::Action::Click)
+        {
+            return None;
+        }
+        Some((
+            self.click_listeners.iter().cloned().collect(),
+            hitbox?.bounds,
+        ))
     }
 
     fn paint_mouse_listeners(
@@ -3141,7 +3278,13 @@ impl Interactivity {
                         let mut pending_mouse_down = pending_mouse_down.borrow_mut();
                         if let Some(mouse_down) = pending_mouse_down.clone()
                             && !cx.has_active_drag()
-                            && (event.position - mouse_down.position).magnitude() > DRAG_THRESHOLD
+                            && {
+                                // Arke: the drag rectangle is the platform's (`SM_CXDRAG` and
+                                // `SM_CYDRAG` on Windows), compared per axis.
+                                let moved = event.position - mouse_down.position;
+                                let threshold = cx.drag_threshold();
+                                moved.x.abs() > threshold.width || moved.y.abs() > threshold.height
+                            }
                             && let Some(listener) = drag_listener.take()
                             && mouse_down.button == MouseButton::Left
                         {
@@ -3752,6 +3895,9 @@ impl Interactivity {
         }
         if let Some(keyshortcuts) = &self.aria.keyshortcuts {
             node.set_keyboard_shortcut(keyshortcuts.to_string());
+        }
+        if let Some(access_key) = &self.aria.access_key {
+            node.set_access_key(access_key.to_string());
         }
         if let Some(selected) = self.aria.selected {
             node.set_selected(selected);

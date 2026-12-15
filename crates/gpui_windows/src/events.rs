@@ -977,11 +977,41 @@ impl WindowsWindowInner {
     }
 
     fn handle_hit_test_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
+        if self.popup {
+            // Arke: a popup is all client area, or lets the mouse through: all of it while a
+            // menu fades out, and outside its hit area (the room around a menu's panel for the
+            // shadow), so a press there reaches what is below, as File Explorer's menus do.
+            // Windows passes such a press only to a window of this thread: over the desktop or
+            // another program the popup takes it itself, and closes, rather than it going nowhere.
+            let through = self.mouse_passthrough.get()
+                || self.hit_area.get().is_some_and(|area| {
+                    let screen = POINT {
+                        x: lparam.signed_loword().into(),
+                        y: lparam.signed_hiword().into(),
+                    };
+                    let mut at = screen;
+                    unsafe { ScreenToClient(handle, &mut at) }.as_bool()
+                        && !(area.left <= at.x
+                            && at.x < area.right
+                            && area.top <= at.y
+                            && at.y < area.bottom)
+                        && crate::window::thread_window_under(handle, screen)
+                });
+            return Some(if through {
+                HTTRANSPARENT as isize
+            } else {
+                HTCLIENT as isize
+            });
+        }
         if self.state.is_fullscreen() {
             return None;
         }
 
-        let callback = self.state.callbacks.hit_test_window_control.take();
+        let callback = if crate::in_modal_drag() {
+            None
+        } else {
+            self.state.callbacks.hit_test_window_control.take()
+        };
         let drag_area = if let Some(mut callback) = callback {
             let area = callback();
             self.state

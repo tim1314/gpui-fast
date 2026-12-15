@@ -63,12 +63,36 @@ impl DirectXDevices {
             _ => unreachable!(),
         }
 
+        record_adapter_luid(&adapter);
         Ok(Self {
             adapter,
             dxgi_factory,
             device,
             device_context,
         })
+    }
+}
+
+/// Arke: the LUID of the adapter the devices were last made on (0 until then), high part over
+/// low part.
+static ADAPTER_LUID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Arke: the LUID of the graphics adapter windows render with (`LUID::HighPart` in the upper 32
+/// bits), so another process can make textures this one can open (see `gpui::SharedTexture`);
+/// `None` before the devices are made.
+pub fn adapter_luid() -> Option<u64> {
+    let luid = ADAPTER_LUID.load(std::sync::atomic::Ordering::Relaxed);
+    (luid != 0).then_some(luid)
+}
+
+/// Records the adapter's LUID for [`adapter_luid`].
+fn record_adapter_luid(adapter: &IDXGIAdapter1) {
+    if let Ok(desc) = unsafe { adapter.GetDesc1() } {
+        let luid = desc.AdapterLuid;
+        ADAPTER_LUID.store(
+            (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart),
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 }
 

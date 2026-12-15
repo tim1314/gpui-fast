@@ -19,12 +19,12 @@
 
 use std::cell::RefCell;
 
-use gpui_util::collections::FxHashMap;
 use gpui::{
     Anchor, AnchoredPlacement, Bounds, DevicePixels, Pixels, PlatformPopupHost,
     PlatformWindow as _, PopupFrame, Scene, point, px, size,
 };
 use gpui_util::ResultExt as _;
+use gpui_util::collections::FxHashMap;
 use gpui_wgpu::{WgpuRenderer, WgpuSurfaceConfig, wgpu};
 use wayland_backend::client::ObjectId;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, protocol::wl_surface};

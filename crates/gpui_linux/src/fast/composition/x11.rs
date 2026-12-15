@@ -33,13 +33,13 @@ use std::{
 };
 
 use anyhow::{Context as _, anyhow};
-use gpui_util::collections::{FxHashMap, FxHashSet};
 use gpui::{
     Bounds, ComposedScene, CompositionSurfaceId, DevicePixels, PlatformCompositionSurface,
     PlatformCompositionSurfaceContent, PlatformSurfaceAttachment, PlatformWindow, Point, Scene,
     Size,
 };
 use gpui_util::ResultExt as _;
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use gpui_wgpu::{WgpuRenderer, WgpuSurfaceConfig, wgpu};
 use raw_window_handle as rwh;
 use x11rb::{

@@ -6,9 +6,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use gpui::{
-    AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
-    PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
-    Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
+    AtlasTextureId, AtlasTextureKind, AtlasTile, Bounds, Corners, DevicePixels, GpuSpecs,
+    MonochromeSprite, PaintSurface, PaintedPath, PathCurve, PathPaint, PathTile, PlatformAtlas,
+    PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow, SharedTexture, Size, SubpixelSprite,
+    TileId, Underline, WindowBackgroundAppearance, point, quad_depth, quad_depth_scale, size,
 };
 use gpui_util::ResultExt;
 #[cfg(feature = "test-support")]
@@ -19,7 +20,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Direct3D11::{D3D11_RLDO_DETAIL, ID3D11Debug};
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HANDLE, HWND},
         Graphics::{
             Direct3D::{D3D_PRIMITIVE_TOPOLOGY, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP},
             Direct3D11::{
@@ -37,7 +38,7 @@ use windows::{
                 D3D11_STENCIL_OP_KEEP, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
                 D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState,
                 ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
-                ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
+                ID3D11Device1, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
                 ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
                 ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
             },
@@ -53,7 +54,7 @@ use windows::{
                 DXGI_PRESENT, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
                 DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6,
-                IDXGISwapChain1,
+                IDXGIKeyedMutex, IDXGISwapChain1,
             },
         },
     },
@@ -76,6 +77,9 @@ pub struct D3D11Renderer {
     pub(crate) resources: Option<DirectXResources>,
     pub(crate) globals: DirectXGlobalElements,
     pub(crate) pipelines: DirectXRenderPipelines,
+    /// Arke: texture rings other processes share (`gpui::SharedTexture`), opened on this
+    /// window's device.
+    shared_textures: SharedTextures,
     pub(crate) direct_composition: Option<DirectComposition>,
     pub(crate) font_rendering_params: FontRenderingParams,
     pub(crate) invalidate_devices: Arc<AtomicBool>,
@@ -129,6 +133,8 @@ pub(crate) struct DirectXRenderPipelines {
     pub(crate) mono_sprites: PipelineState<MonochromeSprite>,
     pub(crate) subpixel_sprites: PipelineState<SubpixelSprite>,
     pub(crate) poly_sprites: PipelineState<PolychromeSprite>,
+    /// Arke: draws one shared texture over its whole bounds (see `draw_surfaces`).
+    pub(crate) surface_sprites: PipelineState<PolychromeSprite>,
 }
 
 pub(crate) struct DirectXGlobalElements {
@@ -235,6 +241,7 @@ impl D3D11Renderer {
             resources: Some(resources),
             globals,
             pipelines,
+            shared_textures: SharedTextures::default(),
             direct_composition,
             font_rendering_params,
             invalidate_devices,
@@ -409,6 +416,8 @@ impl D3D11Renderer {
         self.resources = Some(resources);
         self.globals = globals;
         self.pipelines = pipelines;
+        // Arke: the textures opened on the lost device go with it.
+        self.shared_textures = SharedTextures::default();
         self.direct_composition = direct_composition;
         crate::fast::composition::recreate(self)?;
         self.skip_draws = true;
@@ -443,6 +452,8 @@ impl D3D11Renderer {
         background_appearance: WindowBackgroundAppearance,
     ) -> Result<()> {
         crate::fast::layers::raster::rasterize_tiles(self, scene)?;
+        // Arke: a ring is kept while any frame draws it (see `SharedTextures`).
+        self.shared_textures.begin_frame();
         let depth_scale = quad_depth_scale(scene.quads.len());
         self.pre_draw(
             &match background_appearance {
@@ -453,6 +464,7 @@ impl D3D11Renderer {
         )?;
         self.upload_scene_buffers(scene)?;
         if crate::fast::frame::draw_batches(self, scene)? {
+            self.shared_textures.end_frame();
             return Ok(());
         }
 
@@ -531,6 +543,7 @@ impl D3D11Renderer {
                 )
             })?;
         }
+        self.shared_textures.end_frame();
         self.discard_depth_buffer();
         Ok(())
     }
@@ -924,9 +937,78 @@ impl D3D11Renderer {
         )
     }
 
+    /// Arke: frames of texture rings other processes share (`gpui::SharedTexture`), each drawn as
+    /// a polychrome sprite covering its whole texture, with the texture's keyed mutex held. A
+    /// texture the producer holds past [`SHARED_TEXTURE_WAIT_MS`], or a ring that can't be opened
+    /// here, is left out of the frame rather than holding it up.
     fn draw_surfaces(&mut self, surfaces: &[PaintSurface]) -> Result<()> {
         if surfaces.is_empty() {
             return Ok(());
+        }
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let batch_params = self
+            .globals
+            .batch_params_buffer
+            .as_ref()
+            .context("batch params buffer missing")?;
+        let sampler = self.shared_textures.sampler(&devices.device);
+        for surface in surfaces {
+            let texture = &surface.texture;
+            let Some(frame) = self
+                .shared_textures
+                .ring(&devices.device, texture)
+                .and_then(|frames| frames.get(texture.current_index()))
+            else {
+                continue;
+            };
+            if !frame.acquire() {
+                continue;
+            }
+            let sprite = PolychromeSprite {
+                order: surface.order,
+                pad: 0,
+                tile: AtlasTile {
+                    texture_id: AtlasTextureId {
+                        index: 0,
+                        kind: AtlasTextureKind::Polychrome,
+                    },
+                    tile_id: TileId(0),
+                    padding: 0,
+                    // The whole texture: the shader divides by the texture's own size.
+                    bounds: Bounds {
+                        origin: point(DevicePixels(0), DevicePixels(0)),
+                        size: size(
+                            DevicePixels(frame.width as i32),
+                            DevicePixels(frame.height as i32),
+                        ),
+                    },
+                },
+                grayscale: false.into(),
+                opacity: 1.0,
+                bounds: surface.bounds,
+                content_mask: surface.content_mask.clone(),
+                corner_radii: Corners::default(),
+            };
+            let drawn = self
+                .pipelines
+                .surface_sprites
+                .update_buffer(
+                    &devices.device,
+                    &devices.device_context,
+                    slice::from_ref(&sprite),
+                )
+                .and_then(|()| {
+                    self.pipelines.surface_sprites.draw_range_with_texture(
+                        &devices.device_context,
+                        &frame.view,
+                        batch_params,
+                        slice::from_ref(&sampler),
+                        0,
+                        1,
+                    )
+                });
+            frame.release();
+            drawn?;
         }
         Ok(())
     }
@@ -1099,7 +1181,145 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            surface_sprites: PipelineState::new(
+                device,
+                "surface_sprite_pipeline",
+                ShaderModule::PolychromeSprite,
+                1,
+                create_blend_state(device)?,
+            )?,
         })
+    }
+}
+
+/// Arke: longest a frame waits for the producer to finish writing a shared texture before it is
+/// drawn without it.
+const SHARED_TEXTURE_WAIT_MS: u32 = 8;
+
+/// Arke: the texture rings frames draw (`gpui::SharedTexture`), opened on this window's device.
+/// A ring is opened on the first frame that draws it and dropped after the first frame that
+/// doesn't, so a window without one does nothing here.
+#[derive(Default)]
+struct SharedTextures {
+    rings: Vec<SharedRing>,
+    /// Clamps at the edges: the texture's border pixels must not blend in the opposite edge, as
+    /// the atlas's wrapping sampler would.
+    sampler: Option<ID3D11SamplerState>,
+}
+
+struct SharedRing {
+    id: u64,
+    /// `None`: it couldn't be opened here (logged once; not tried again while it is shown).
+    frames: Option<Vec<SharedFrame>>,
+    used: bool,
+}
+
+struct SharedFrame {
+    view: [Option<ID3D11ShaderResourceView>; 1],
+    mutex: IDXGIKeyedMutex,
+    width: u32,
+    height: u32,
+    _texture: ID3D11Texture2D,
+}
+
+impl SharedTextures {
+    fn begin_frame(&mut self) {
+        for ring in &mut self.rings {
+            ring.used = false;
+        }
+    }
+
+    fn end_frame(&mut self) {
+        self.rings.retain(|ring| ring.used);
+    }
+
+    fn sampler(&mut self, device: &ID3D11Device) -> Option<ID3D11SamplerState> {
+        if self.sampler.is_none() {
+            let desc = D3D11_SAMPLER_DESC {
+                Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                MipLODBias: 0.0,
+                MaxAnisotropy: 1,
+                ComparisonFunc: D3D11_COMPARISON_ALWAYS,
+                BorderColor: [0.0; 4],
+                MinLOD: 0.0,
+                MaxLOD: D3D11_FLOAT32_MAX,
+            };
+            let mut sampler = None;
+            unsafe { device.CreateSamplerState(&desc, Some(&mut sampler)) }.log_err();
+            self.sampler = sampler;
+        }
+        self.sampler.clone()
+    }
+
+    /// The textures of `texture`'s ring, opened on `device` the first time; `None` when they
+    /// can't be.
+    fn ring(&mut self, device: &ID3D11Device, texture: &SharedTexture) -> Option<&[SharedFrame]> {
+        let at = match self.rings.iter().position(|ring| ring.id == texture.id) {
+            Some(at) => at,
+            None => {
+                let frames = open_shared_ring(device, &texture.handles)
+                    .context("opening a shared texture ring")
+                    .log_err();
+                self.rings.push(SharedRing {
+                    id: texture.id,
+                    frames,
+                    used: false,
+                });
+                self.rings.len() - 1
+            }
+        };
+        let ring = &mut self.rings[at];
+        ring.used = true;
+        ring.frames.as_deref()
+    }
+}
+
+fn open_shared_ring(device: &ID3D11Device, handles: &[u64]) -> Result<Vec<SharedFrame>> {
+    let device1: ID3D11Device1 = device.cast()?;
+    handles
+        .iter()
+        .map(|&handle| -> Result<SharedFrame> {
+            let texture: ID3D11Texture2D = unsafe {
+                device1.OpenSharedResource1(HANDLE(handle as usize as *mut core::ffi::c_void))
+            }?;
+            let mutex: IDXGIKeyedMutex = texture.cast()?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            unsafe { texture.GetDesc(&mut desc) };
+            let mut view = None;
+            unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut view)) }?;
+            Ok(SharedFrame {
+                view: [view],
+                mutex,
+                width: desc.Width,
+                height: desc.Height,
+                _texture: texture,
+            })
+        })
+        .collect()
+}
+
+impl SharedFrame {
+    /// Takes the texture's keyed mutex (key 0) unless the producer holds it past
+    /// [`SHARED_TEXTURE_WAIT_MS`]. `AcquireSync` reports a timeout as a success code, so its
+    /// result is compared, not just checked for failure.
+    fn acquire(&self) -> bool {
+        let hr = unsafe {
+            (Interface::vtable(&self.mutex).AcquireSync)(
+                Interface::as_raw(&self.mutex),
+                0,
+                SHARED_TEXTURE_WAIT_MS,
+            )
+        };
+        // WAIT_ABANDONED: the producer ended while holding it; the texture is ours all the same.
+        const WAIT_ABANDONED: i32 = 0x80;
+        hr.0 == 0 || hr.0 == WAIT_ABANDONED
+    }
+
+    fn release(&self) {
+        unsafe { self.mutex.ReleaseSync(0) }.log_err();
     }
 }
 

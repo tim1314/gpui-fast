@@ -19,12 +19,12 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use gpui_util::collections::FxHashMap;
 use gpui::{
     Bounds, DevicePixels, PlatformPopupHost, PlatformWindow as _, PopupFrame, Scene, point, px,
     size,
 };
 use gpui_util::ResultExt as _;
+use gpui_util::collections::FxHashMap;
 use gpui_wgpu::WgpuRenderer;
 use x11rb::{
     protocol::{

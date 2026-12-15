@@ -806,7 +806,21 @@ impl Platform for WindowsPlatform {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
-        let window = WindowsWindow::new(handle, options, self.generate_creation_info()?)?;
+        // Arke: a popup is owned by the window it is anchored to.
+        let popup_owner = match &options.kind {
+            WindowKind::AnchoredPopup(popup) => self
+                .raw_window_handles
+                .read()
+                .iter()
+                .map(TrackedWindow::as_raw)
+                .find(|&hwnd| {
+                    self.window_from_hwnd(hwnd)
+                        .is_some_and(|window| window.handle == popup.parent)
+                }),
+            _ => None,
+        };
+        let window =
+            WindowsWindow::new(handle, options, self.generate_creation_info()?, popup_owner)?;
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
@@ -1083,6 +1097,26 @@ impl Platform for WindowsPlatform {
 
     fn should_auto_hide_scrollbars(&self) -> bool {
         should_auto_hide_scrollbars().log_err().unwrap_or(false)
+    }
+
+    fn drag_threshold(&self) -> Size<Pixels> {
+        use windows::Win32::UI::{
+            HiDpi::GetSystemMetricsForDpi,
+            WindowsAndMessaging::{SM_CXDRAG, SM_CYDRAG},
+        };
+        // Logical pixels: the metric at 96 DPI follows the user's setting, and GPUI's scale
+        // factor turns it into the physical distance Windows itself uses.
+        let (width, height) = unsafe {
+            (
+                GetSystemMetricsForDpi(SM_CXDRAG, 96),
+                GetSystemMetricsForDpi(SM_CYDRAG, 96),
+            )
+        };
+        if width > 0 && height > 0 {
+            size(px(width as f32), px(height as f32))
+        } else {
+            size(px(2.), px(2.))
+        }
     }
 
     fn write_to_clipboard(&self, item: ClipboardItem) {

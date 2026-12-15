@@ -1,11 +1,11 @@
 use crate::{
     ActivityGuard, AnyWindowHandle, AppLifecyclePhase, BackgroundExecutor, ClipboardItem,
-    CursorStyle, DevicePixels, DummyKeyboardMapper, ForegroundExecutor, Keymap, OwnedMenu,
+    CursorStyle, DevicePixels, DummyKeyboardMapper, ForegroundExecutor, Keymap, OwnedMenu, Pixels,
     Platform, PlatformDisplay, PlatformHeadlessRenderer, PlatformKeyboardLayout,
     PlatformKeyboardMapper, PlatformTextSystem, PromptButton, ScreenCaptureFrame,
-    ScreenCaptureSource, ScreenCaptureStream, SharedString, SourceMetadata, SystemNotification,
-    SystemNotificationResponse, Task, TestDisplay, TestWindow, ThermalState, WindowAppearance,
-    WindowParams, size,
+    ScreenCaptureSource, ScreenCaptureStream, SharedString, Size, SourceMetadata,
+    SystemNotification, SystemNotificationResponse, Task, TestDisplay, TestWindow, ThermalState,
+    WindowAppearance, WindowParams, px, size,
 };
 #[cfg(any(test, feature = "test-support"))]
 use crate::{DisplayId, NoopTextSystem, PathPromptOptions};
@@ -52,6 +52,8 @@ pub(crate) struct TestPlatform {
     idle_sleep_prevention_count: Arc<AtomicUsize>,
     idle_sleep_prevention_delay: Cell<Duration>,
     idle_sleep_prevention_fails: Cell<bool>,
+    /// Arke: the drag threshold tests ask for (`TestAppContext::set_drag_threshold`).
+    drag_threshold: Cell<Size<Pixels>>,
     headless_renderer_factory:
         Option<Box<dyn Fn() -> anyhow::Result<Option<Box<dyn PlatformHeadlessRenderer>>>>>,
     weak: Weak<Self>,
@@ -259,6 +261,7 @@ impl TestPlatform {
             idle_sleep_prevention_count: Arc::new(AtomicUsize::new(0)),
             idle_sleep_prevention_delay: Cell::new(Duration::ZERO),
             idle_sleep_prevention_fails: Cell::new(false),
+            drag_threshold: Cell::new(size(px(2.), px(2.))),
             weak: weak.clone(),
             opened_url: Default::default(),
             opened_path: Default::default(),
@@ -428,6 +431,12 @@ impl TestPlatform {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_idle_sleep_prevention_fails(&self, fails: bool) {
         self.idle_sleep_prevention_fails.set(fails);
+    }
+
+    /// Arke: the threshold below which a press and move don't start a drag.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn set_drag_threshold(&self, threshold: Size<Pixels>) {
+        self.drag_threshold.set(threshold);
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -784,6 +793,10 @@ impl Platform for TestPlatform {
     }
 
     fn hide_cursor_until_mouse_moves(&self) {}
+
+    fn drag_threshold(&self) -> Size<Pixels> {
+        self.drag_threshold.get()
+    }
 
     fn is_cursor_visible(&self) -> bool {
         true

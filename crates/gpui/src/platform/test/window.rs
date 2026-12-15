@@ -27,6 +27,8 @@ pub(crate) struct TestWindowState {
     pub(crate) edited: bool,
     pub(crate) document_path: Option<std::path::PathBuf>,
     pub(crate) previewed_file: Option<(std::path::PathBuf, Vec<crate::KeybindingKeystroke>)>,
+    /// Arke: how many times the window asked the platform to start moving it.
+    pub(crate) window_moves: usize,
     platform: Weak<TestPlatform>,
     // TODO: Replace with `Rc`
     sprite_atlas: Arc<dyn PlatformAtlas>,
@@ -108,6 +110,24 @@ impl TestWindow {
         }
     }
 
+    /// Simulates the assistive technology asking for `request` (Arke: `simulate_a11y_action`).
+    pub fn simulate_a11y_action(&self, request: accesskit::ActionRequest) {
+        let callbacks = self.0.lock().a11y_callbacks.take();
+        if let Some(callbacks) = callbacks {
+            (callbacks.action)(request);
+            self.0.lock().a11y_callbacks = Some(callbacks);
+        }
+    }
+
+    /// Simulates the assistive technology disconnecting.
+    pub fn simulate_a11y_deactivation(&self) {
+        let callbacks = self.0.lock().a11y_callbacks.take();
+        if let Some(callbacks) = callbacks {
+            (callbacks.deactivation)();
+            self.0.lock().a11y_callbacks = Some(callbacks);
+        }
+    }
+
     pub(crate) fn new(
         handle: AnyWindowHandle,
         params: WindowParams,
@@ -131,6 +151,7 @@ impl TestWindow {
             edited: false,
             document_path: None,
             previewed_file: None,
+            window_moves: 0,
             should_close_handler: None,
             close_callback: None,
             hit_test_window_control_callback: None,
@@ -397,6 +418,12 @@ impl TestWindow {
 
     pub fn set_start_external_drag_result(&self, result: bool) {
         self.0.lock().start_external_drag_result = result;
+    }
+
+    /// How many times the window asked the platform to start moving it
+    /// ([`Window::start_window_move`]).
+    pub fn window_moves(&self) -> usize {
+        self.0.lock().window_moves
     }
 }
 
@@ -755,7 +782,7 @@ impl PlatformWindow for TestWindow {
     }
 
     fn start_window_move(&self) {
-        unimplemented!()
+        self.0.lock().window_moves += 1;
     }
 
     fn can_start_external_drag(&self) -> bool {

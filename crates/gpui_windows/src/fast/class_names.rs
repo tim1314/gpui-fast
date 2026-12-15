@@ -15,5 +15,12 @@ use windows::core::{PCWSTR, w};
 /// upstream's `Zed::PlatformWindow`.
 pub(crate) const PLATFORM_WINDOW: PCWSTR = w!("GpuiFast::PlatformWindow");
 
-/// The class of GPUI's windows, upstream's `Zed::Window`.
-pub(crate) const WINDOW: PCWSTR = w!("GpuiFast::Window");
+/// The class of GPUI's windows, upstream's `Zed::Window`. Arke: named as in gpui-pre
+/// (`third_party/gpui-pre-windows`), the class other programs find Arke's windows by
+/// (`ahk_class ArkeWindow`) and what Arke's integration API lists (`crates/platform/src/windows.rs`).
+pub(crate) const WINDOW: PCWSTR = w!("ArkeWindow");
+
+/// Arke: the class of `WindowKind::AnchoredPopup` windows (menus and other popups), kept apart
+/// from [`WINDOW`] so the shell's taskbar bookkeeping ("ArkeWindow" relaunch properties) never
+/// lands on a popup.
+pub(crate) const POPUP: PCWSTR = w!("ArkeWindow.Popup");

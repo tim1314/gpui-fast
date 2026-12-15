@@ -102,6 +102,8 @@ pub(crate) enum Op {
     Focusable(NodeId, FocusId),
     /// A node claiming to be the active descendant of the focused node.
     ActiveDescendant(NodeId),
+    /// A node reported as focused wherever the focus is (`a11y_focus_override`).
+    FocusOverride(NodeId),
 }
 
 /// What a window's accessibility tree builder logs, and last frame's log
@@ -179,6 +181,13 @@ impl A11yLog {
     }
 
     #[inline]
+    pub(crate) fn focus_override(log: &mut Self, node: NodeId) {
+        if log.recording {
+            log.ops.push(Op::FocusOverride(node));
+        }
+    }
+
+    #[inline]
     pub(crate) fn action(log: &mut Self, node: NodeId, action: Action) {
         if log.recording {
             log.actions.push((node, action));
@@ -234,6 +243,7 @@ pub(crate) struct A11yCheckpoint {
     children: usize,
     focus: Option<NodeId>,
     active_descendant: Option<NodeId>,
+    focus_override: Option<NodeId>,
 }
 
 /// Takes a checkpoint of the tree being built, before [`crate::Window::transact`]
@@ -249,6 +259,7 @@ pub(crate) fn checkpoint(window: &Window) -> A11yCheckpoint {
             .map_or(0, |node| node.children().len()),
         focus: nodes.focus,
         active_descendant: nodes.active_descendant,
+        focus_override: nodes.focus_override,
     }
 }
 
@@ -279,6 +290,7 @@ pub(crate) fn rollback(window: &mut Window, checkpoint: A11yCheckpoint, ops_inde
     }
     nodes.focus = checkpoint.focus;
     nodes.active_descendant = checkpoint.active_descendant;
+    nodes.focus_override = checkpoint.focus_override;
     nodes.fast.ops.truncate(ops_index);
 }
 
@@ -450,6 +462,7 @@ fn replay(window: &mut Window, source: &Source, delta: Point<Pixels>) {
                 }
             }
             Op::ActiveDescendant(node) => window.a11y.set_active_descendant(node),
+            Op::FocusOverride(node) => window.a11y.set_focus_override(node),
         }
     }
     let log = &mut window.a11y.nodes.fast;

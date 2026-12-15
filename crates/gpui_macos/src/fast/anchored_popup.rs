@@ -36,11 +36,11 @@ use std::{cell::RefCell, ptr, sync::OnceLock};
 
 use anyhow::{Result, anyhow};
 use block2::RcBlock;
-use gpui_util::collections::FxHashMap;
 use gpui::{
     AnyWindowHandle, Bounds, ForegroundExecutor, Pixels, Size, WindowKind, popup::PopupOptions,
     size,
 };
+use gpui_util::collections::FxHashMap;
 use objc2::{
     class, msg_send,
     rc::Retained,

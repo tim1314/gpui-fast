@@ -705,19 +705,38 @@ impl Render for ScrolledUnderHeader {
                 .h(px(20.))
                 .on_click(move |_, _, _| clicked.borrow_mut().push(name))
         };
+        // A node with no click listener, but with a hitbox of its own (its mouse
+        // down does nothing): a synthesized click must go to the part of it that
+        // is shown, not to whatever is drawn where it would be unclipped.
+        let plain = |name: &'static str| {
+            div()
+                .id(name)
+                .role(Role::Button)
+                .aria_label(name)
+                .h(px(20.))
+                .on_mouse_down(crate::MouseButton::Left, |_, _, _| {})
+        };
         div().size_full().child(button("header")).child(
             div()
                 .id("list")
                 .h(px(40.))
                 .overflow_y_scroll()
                 .track_scroll(&self.handle)
-                .children(["row-0", "row-1", "row-2", "row-3", "row-4"].map(button)),
+                .children([
+                    plain("plain-0"),
+                    button("row-1"),
+                    button("row-2"),
+                    button("row-3"),
+                    button("row-4"),
+                ]),
         )
     }
 }
 
-/// A synthesized accessibility click goes to the part of the node its scroll
-/// container shows, and to nothing when no part is shown, instead of to
+/// A synthesized accessibility click on a node with a click listener runs that listener, even
+/// when the node is scrolled out of view (whose click a screen reader reaches through its
+/// element list - Arke relies on this). One on a node without a listener goes to the part of
+/// the node its scroll container shows, and to nothing when no part is shown, instead of to
 /// whatever is drawn at the centre of its unclipped bounds (gpui-kit#3658).
 #[crate::test]
 fn a11y_click_reaches_only_the_visible_part_of_a_scrolled_node(cx: &mut TestAppContext) {
@@ -759,7 +778,7 @@ fn a11y_click_reaches_only_the_visible_part_of_a_scrolled_node(cx: &mut TestAppC
             );
         };
 
-        click(window, cx, "row-0");
+        click(window, cx, "plain-0");
         assert!(
             clicked.borrow().is_empty(),
             "clicked {:?}",

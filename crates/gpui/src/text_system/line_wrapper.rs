@@ -328,6 +328,22 @@ impl LineWrapper {
         None
     }
 
+    /// Arke: determines if a line should be truncated based on its width.
+    ///
+    /// Returns the truncation index in `line`. A compatibility wrapper over
+    /// [`Self::truncation_range`] for code written against the older API; only whether the line
+    /// fits is meaningful.
+    pub fn should_truncate_line(
+        &mut self,
+        line: &str,
+        truncate_width: Pixels,
+        truncation_affix: &str,
+        truncate_from: TruncateFrom,
+    ) -> Option<usize> {
+        self.truncation_range(line, truncate_width, truncation_affix, truncate_from)
+            .map(|range| range.start)
+    }
+
     /// Truncate a line of text to the given width with this wrapper's font and font size.
     pub fn truncate_line<'a>(
         &mut self,

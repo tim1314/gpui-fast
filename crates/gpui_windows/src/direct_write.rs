@@ -113,6 +113,9 @@ pub(crate) struct DirectWriteState {
     glyph_utf16_starts_scratch: Vec<usize>,
     run_order_scratch: Vec<(f32, usize)>,
     index_converter: StringIndexConverter,
+    /// Arke: the locale text is laid out in, picked by the app (`TextSystem::set_locale`); the
+    /// platform default (the user's locale) until then.
+    layout_locale: HSTRING,
 }
 
 impl DirectWriteTextSystem {
@@ -155,9 +158,11 @@ impl DirectWriteTextSystem {
                 .CreateFontCollectionFromFontSet(&custom_font_set)?
         };
 
+        let layout_locale = components.locale.clone();
         Ok(Self {
             components,
             state: RwLock::new(DirectWriteState {
+                layout_locale,
                 system_font_collection,
                 custom_font_collection,
                 fonts: Vec::new(),
@@ -247,6 +252,19 @@ impl PlatformTextSystem for DirectWriteTextSystem {
         } else {
             TextRenderingMode::Grayscale
         }
+    }
+
+    /// Arke: the layout locale follows the app's UI language instead of the user's locale. Fonts
+    /// and their fallbacks don't depend on it (the text format carries it), so no font cache is
+    /// touched; the caller drops cached layouts.
+    fn set_locale(&self, locale: Option<&str>) -> Result<bool> {
+        let wanted = locale.map_or_else(|| self.components.locale.clone(), HSTRING::from);
+        let mut state = self.state.write();
+        if state.layout_locale == wanted {
+            return Ok(false);
+        }
+        state.layout_locale = wanted;
+        Ok(true)
     }
 }
 
@@ -592,7 +610,7 @@ impl DirectWriteState {
                         font_info.font_face.GetStyle(),
                         DWRITE_FONT_STRETCH_NORMAL,
                         font_size.as_f32(),
-                        &components.locale,
+                        &self.layout_locale,
                     )?
                     .cast()?;
                 if let Some(ref fallbacks) = font_info.fallbacks {

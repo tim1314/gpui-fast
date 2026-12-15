@@ -247,6 +247,11 @@ impl TestAppContext {
         self.test_platform.set_idle_sleep_prevention_fails(fails);
     }
 
+    /// Arke: the threshold (in pixels) below which a press and move don't start a drag.
+    pub fn set_drag_threshold(&self, threshold: Size<Pixels>) {
+        self.test_platform.set_drag_threshold(threshold);
+    }
+
     /// returns a new `TestAppContext` re-using the same executors to interleave tasks.
     pub fn new_app(&self) -> TestAppContext {
         Self::build(self.dispatcher.clone(), self.fn_name)
@@ -494,6 +499,27 @@ impl TestAppContext {
     ) {
         self.test_window(window_handle)
             .simulate_visibility_change(visibility);
+    }
+
+    /// Arke: how many times the window asked the platform to start moving it.
+    pub fn window_moves(&self, window_handle: AnyWindowHandle) -> usize {
+        self.test_window(window_handle).window_moves()
+    }
+
+    /// Arke: simulates an assistive technology connecting to the window.
+    pub fn simulate_window_a11y_activation(&self, window_handle: AnyWindowHandle) {
+        self.test_window(window_handle)
+            .simulate_accessibility_activation();
+    }
+
+    /// Arke: simulates the assistive technology asking the window for an action.
+    pub fn simulate_window_a11y_action(
+        &self,
+        window_handle: AnyWindowHandle,
+        request: accesskit::ActionRequest,
+    ) {
+        self.test_window(window_handle)
+            .simulate_a11y_action(request);
     }
 
     /// Simulates the platform changing how the window is decorated.
@@ -1049,6 +1075,31 @@ impl VisualTestContext {
     /// Simulates a change in whether the platform is presenting this window.
     pub fn simulate_visibility_change(&self, visibility: WindowVisibility) {
         self.simulate_window_visibility_change(self.window, visibility);
+    }
+
+    /// Arke: how many times the window asked the platform to start moving it.
+    pub fn window_moves(&self) -> usize {
+        self.cx.window_moves(self.window)
+    }
+
+    /// Arke: simulates a screen reader connecting to this window, then runs until parked.
+    pub fn simulate_a11y_activation(&mut self) {
+        self.simulate_window_a11y_activation(self.window);
+        self.run_until_parked();
+    }
+
+    /// Arke: simulates a screen reader asking for `action` on `target`, then runs until parked.
+    pub fn simulate_a11y_action(&mut self, target: accesskit::NodeId, action: accesskit::Action) {
+        self.simulate_window_a11y_action(
+            self.window,
+            accesskit::ActionRequest {
+                action,
+                target_tree: accesskit::TreeId::ROOT,
+                target_node: target,
+                data: None,
+            },
+        );
+        self.run_until_parked();
     }
 
     /// Simulates the window moving to a display with a different scale factor.

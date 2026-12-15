@@ -628,6 +628,14 @@ pub trait Platform: 'static {
 
     fn should_auto_hide_scrollbars(&self) -> bool;
 
+    /// How far the pointer must move away from where a button went down before the press counts
+    /// as a drag, in logical pixels, per axis (a rectangle centered on the press, like
+    /// `SM_CXDRAG` and `SM_CYDRAG` on Windows). Platforms with a system setting report it; the
+    /// default is 2 px.
+    fn drag_threshold(&self) -> Size<Pixels> {
+        size(px(2.), px(2.))
+    }
+
     fn read_from_clipboard(&self) -> Option<ClipboardItem>;
     fn write_to_clipboard(&self, item: ClipboardItem);
 
@@ -1690,6 +1698,12 @@ pub trait PlatformDispatcher: Send + Sync {
 #[expect(missing_docs)]
 pub trait PlatformTextSystem: Send + Sync {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;
+    /// Arke: sets the locale (a BCP 47 name such as `zh-TW`) text is laid out in, so Han
+    /// characters take the shapes of that locale. `None` restores the platform's default.
+    /// Returns whether it changed. Platforms that don't support it ignore it.
+    fn set_locale(&self, _locale: Option<&str>) -> Result<bool> {
+        Ok(false)
+    }
     /// Installs a nonblocking sink for unresolved grapheme clusters.
     fn set_missing_glyph_sink(&self, _sink: Option<Arc<dyn MissingGlyphSink>>) {}
     /// Get all available font names.
@@ -3114,6 +3128,9 @@ pub enum WindowBackgroundAppearance {
     MicaBackdrop,
     /// The Mica Alt backdrop material, supported on Windows 11.
     MicaAltBackdrop,
+    /// Arke: the Acrylic backdrop material (`DWMSBT_TRANSIENTWINDOW`), supported on Windows 11.
+    /// It blurs whatever is behind the window, not only the wallpaper.
+    AcrylicBackdrop,
 }
 
 /// The text rendering mode to use for drawing glyphs.

@@ -35,6 +35,12 @@ impl Teardown {
     pub(crate) fn destroyed(&self) -> bool {
         self.destroyed.get()
     }
+
+    /// The window takes no drops, so it never registered a drop target to revoke (a popup: see
+    /// `WindowsWindow::new`, which returns before `register_drag_drop`).
+    pub(crate) fn no_drop_target(&self) {
+        self.drop_target_revoked.set(true);
+    }
 }
 
 /// Called from `WM_DESTROY`, while the handle is still valid.

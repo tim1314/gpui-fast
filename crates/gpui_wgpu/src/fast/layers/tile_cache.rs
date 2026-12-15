@@ -8,8 +8,8 @@
 //! of the previous generation stays as it is. A tile the cache has missed a
 //! generation of could have changed in it, so it is rasterized again.
 
-use gpui_util::collections::{FxHashMap, FxHashSet};
 use gpui::{LayerKey, SceneLayers, TileCoord};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 
 use crate::fast::frame::FrameTarget;
 

@@ -1201,6 +1201,9 @@ pub struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+    /// Arke: the shared texture ring and which of its frames to draw (Windows)
+    #[cfg(target_os = "windows")]
+    pub texture: crate::SharedTexture,
 }
 
 impl From<PaintSurface> for Primitive {

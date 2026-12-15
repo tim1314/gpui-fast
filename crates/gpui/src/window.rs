@@ -3358,6 +3358,16 @@ impl Window {
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
 
+    /// Arke: schedule a present of the next frame without drawing it again: a frame of a surface
+    /// whose content another process changed (see [`crate::SharedTexture`]) needs only to be
+    /// presented, not painted anew.
+    pub fn request_present(&self) {
+        self.needs_present.set(true);
+        self.platform_window.schedule_frame();
+        // Like next-frame callbacks, this is frame demand without dirtying the window.
+        self.invalidator.wake_platform();
+    }
+
     pub(crate) fn advance_scene_animations(&mut self, cx: &App) {
         let elapsed = cx.background_executor().now() - cx.synced_animation_epoch;
         self.rendered_frame.scene.advance_animations(elapsed);
@@ -6060,6 +6070,26 @@ impl Window {
         });
     }
 
+    /// Arke: paint a frame of a texture ring another process shares (see
+    /// [`crate::SharedTexture`]) into the scene for the next frame at the current z-index.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    #[cfg(target_os = "windows")]
+    pub fn paint_shared_texture(&mut self, bounds: Bounds<Pixels>, texture: crate::SharedTexture) {
+        use crate::PaintSurface;
+
+        self.invalidator.debug_assert_paint();
+
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            texture,
+        });
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         self.image_atlas_cache.request_drop(
@@ -6626,6 +6656,13 @@ impl Window {
                 InputModality::Keyboard
             }
             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            // Arke: a drag from another program moves the pointer too, without mouse moves of
+            // this window's own: else a drop right after typing hovers nothing and lands nowhere.
+            PlatformInput::FileDrop(
+                crate::FileDropEvent::Entered { .. }
+                | crate::FileDropEvent::Pending { .. }
+                | crate::FileDropEvent::Submit { .. },
+            ) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
