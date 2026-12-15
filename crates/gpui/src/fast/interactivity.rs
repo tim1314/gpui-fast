@@ -23,6 +23,7 @@ static NO_ARIA: AriaProperties = AriaProperties {
     keyshortcuts: None,
     access_key: None,
     selected: None,
+    disabled: false,
     expanded: None,
     toggled: None,
     numeric_value: None,
