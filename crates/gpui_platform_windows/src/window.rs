@@ -555,7 +555,14 @@ impl WindowsWindow {
 
             (dwexstyle, dwstyle)
         };
-        let dwstyle = dwstyle | WS_CAPTION | WS_CLIPSIBLINGS;
+        // A popup is all client area: no caption, so its window is exactly what is drawn in it
+        // (a framed window would cut the panel's right and bottom by the frame).
+        let framed = popup.is_none() && params.kind != WindowKind::PopUp;
+        let dwstyle = if framed {
+            dwstyle | WS_CAPTION | WS_CLIPSIBLINGS
+        } else {
+            dwstyle | WS_CLIPSIBLINGS
+        };
         dwexstyle |= WS_EX_WINDOWEDGE;
         if graphics.uses_direct_composition() {
             dwexstyle |= WS_EX_NOREDIRECTIONBITMAP;
