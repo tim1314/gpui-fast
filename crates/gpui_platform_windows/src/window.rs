@@ -693,6 +693,7 @@ impl WindowsWindow {
         if popup_window {
             set_non_rude_hwnd(hwnd, true);
             configure_dwm_dark_mode(hwnd, appearance);
+            hide_dwm_border(hwnd, windows_build_number);
             this.state
                 .border_offset
                 .update(hwnd, display.dpi(), hide_title_bar)?;
@@ -2212,20 +2213,31 @@ fn dwm_set_window_composition_attribute(hwnd: HWND, windows_build_number: u32, b
     }
 }
 
-/// Pop-ups are created as overlapped windows, which Windows 11 outlines with its window border.
+/// Pop-ups are created as overlapped windows, which Windows 11 outlines with its window border
+/// and rounds like any window. What they draw is a rounded panel of its own, with its shadow in
+/// the room around it, so both are turned off: what is left is the panel, on nothing.
 fn hide_dwm_border(hwnd: HWND, windows_build_number: u32) {
-    // DWMWA_BORDER_COLOR is available only on Windows 11 (build 22000) or later
+    // `DWMWA_BORDER_COLOR` and `DWMWA_WINDOW_CORNER_PREFERENCE` are available only on Windows 11
+    // (build 22000) or later
     if windows_build_number < 22000 {
         return;
     }
 
-    let color = DWMWA_COLOR_NONE;
     unsafe {
+        let color = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
             &color as *const _ as *const _,
             std::mem::size_of_val(&color) as u32,
+        )
+        .log_err();
+        let corners = DWMWCP_DONOTROUND;
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corners as *const _ as *const _,
+            std::mem::size_of_val(&corners) as u32,
         )
         .log_err();
     }
