@@ -562,6 +562,11 @@ fn trim_truncation_end(text: &str) -> &str {
                 .all(|character| character.is_whitespace() || character.is_ascii_punctuation())
         })
         .map_or(0, |(index, grapheme)| index + grapheme.len());
+    if end == 0 {
+        // Nothing but spaces and punctuation: keep them (but the spaces at the end), so a name
+        // cut after its leading dash is `-…`, not a lone `…` (Arke #1345).
+        return text.trim_end();
+    }
     &text[..end]
 }
 
