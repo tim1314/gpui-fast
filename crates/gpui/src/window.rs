@@ -1641,6 +1641,9 @@ pub struct Window {
     #[cfg(feature = "profiler")]
     pub(crate) window_profiler: profiler::WindowProfiler,
     last_input_modality: InputModality,
+    /// Whether the key press being dispatched is the keyboard repeating a held key (Arke:
+    /// `Window::key_event_is_held`), false outside a dispatch.
+    key_held: bool,
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
@@ -2847,6 +2850,7 @@ impl Window {
             #[cfg(feature = "profiler")]
             window_profiler: profiler::WindowProfiler::with_clock(handle.window_id(), clock)?,
             last_input_modality: InputModality::Mouse,
+            key_held: false,
             touch_gestures: TouchGestureRecognizer::new(
                 cx.platform
                     .gestures()
@@ -4284,9 +4288,23 @@ impl Window {
         self.last_input_modality == InputModality::Keyboard
     }
 
+    /// Arke: whether the key press being dispatched is the keyboard repeating a key that is held
+    /// down ([`KeyDownEvent::is_held`]). An action's handler can't see the event, and a repeat
+    /// should not run a command again. `false` outside the dispatch of a key press.
+    pub fn key_event_is_held(&self) -> bool {
+        self.key_held
+    }
+
     /// Returns whether the last input event came from a touch screen.
     pub fn last_input_was_touch(&self) -> bool {
         self.last_input_modality == InputModality::Touch
+    }
+
+    /// Arke: whether the last key message of the window was the keyboard repeating a held key,
+    /// whether or not it became a key event: for the text an input method hands over instead
+    /// (`InputHandler::replace_text_in_range`), which has no key event of its own.
+    pub fn last_key_down_repeated(&self) -> bool {
+        self.platform_window.last_key_down_repeated()
     }
 
     /// The current state of the keyboard's capslock
@@ -6984,7 +7002,11 @@ impl Window {
                 self.mouse_position = back.start_position;
                 PlatformInput::BackGesture(back)
             }
-            PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) => event,
+            PlatformInput::KeyDown(key_down) => {
+                self.key_held = key_down.is_held;
+                PlatformInput::KeyDown(key_down)
+            }
+            PlatformInput::KeyUp(_) => event,
         };
         crate::fast::dependencies::AmbientInput::stamp_changes(ambient, self, cx);
         crate::fast::layers::input::before_dispatch(self, cx, &event);
@@ -7026,6 +7048,9 @@ impl Window {
         }
         #[cfg(feature = "profiler")]
         self.window_profiler.end_input(caused_invalidation);
+
+        // Only while a key press is dispatched (`key_event_is_held`).
+        self.key_held = false;
 
         DispatchEventResult {
             propagate: cx.propagate_event,

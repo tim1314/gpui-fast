@@ -47,6 +47,9 @@ pub(crate) struct TestPlatform {
     pub(crate) fast_thermal_state_queries: Cell<usize>,
     pub(crate) expect_restart:
         RefCell<Option<oneshot::Sender<(Option<PathBuf>, Vec<std::ffi::OsString>)>>>,
+    /// Arke: the size the next window opened takes as it is shown
+    /// (`TestAppContext::resize_next_window_when_shown`).
+    pub(crate) size_when_shown: Cell<Option<Size<Pixels>>>,
     idle_sleep_prevention_count: Arc<AtomicUsize>,
     idle_sleep_prevention_delay: Cell<Duration>,
     idle_sleep_prevention_fails: Cell<bool>,
@@ -172,6 +175,7 @@ impl TestPlatform {
     ) -> Rc<Self> {
         Rc::new_cyclic(|weak| TestPlatform {
             fast_thermal_state_queries: Cell::new(0),
+            size_when_shown: Cell::new(None),
             platform_info: Cell::new(crate::PlatformInfo {
                 os: std::cfg_select! {
                     target_os = "macos" => { crate::OperatingSystem::Mac }
@@ -547,6 +551,12 @@ impl Platform for TestPlatform {
             Some(factory) => factory()?,
             None => None,
         };
+        // Arke: a window opened at the size it is shown with (`resize_next_window_when_shown`).
+        let mut params = params;
+        if let Some(size) = self.size_when_shown.take() {
+            let origin = params.window_bounds.get_bounds().origin;
+            params.window_bounds = crate::WindowBounds::Windowed(crate::Bounds::new(origin, size));
+        }
         let window_bounds = params.window_bounds;
         let window = TestWindow::new(
             handle,

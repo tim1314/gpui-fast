@@ -55,6 +55,9 @@ pub(crate) struct WindowsWindowState {
     pub(crate) window_theme: RefCell<Option<Owned<HTHEME>>>,
     pub(crate) appearance: Cell<WindowAppearance>,
     pub(crate) background_appearance: Cell<WindowBackgroundAppearance>,
+    /// Whether the last key message was the keyboard repeating a held key (Arke:
+    /// `Window::last_key_down_repeated`).
+    pub(crate) last_key_down_repeated: Cell<bool>,
     pub(crate) scale_factor: Cell<f32>,
     pub(crate) restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
 
@@ -191,6 +194,7 @@ impl WindowsWindowState {
             window_theme: RefCell::new(None),
             appearance: Cell::new(appearance),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
+            last_key_down_repeated: Cell::new(false),
             scale_factor: Cell::new(scale_factor),
             restore_from_minimized: Cell::new(restore_from_minimized),
             min_size,
@@ -1031,6 +1035,10 @@ impl PlatformWindow for WindowsWindow {
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         self.state.background_appearance.get()
+    }
+
+    fn last_key_down_repeated(&self) -> bool {
+        self.state.last_key_down_repeated.get()
     }
 
     fn is_subpixel_rendering_supported(&self) -> bool {

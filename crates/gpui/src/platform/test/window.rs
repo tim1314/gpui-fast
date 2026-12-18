@@ -69,6 +69,9 @@ pub(crate) struct TestWindowState {
     decorations: Decorations,
     external_drag_files: Vec<(PathBuf, bool)>,
     start_external_drag_result: bool,
+    /// Arke: what `Window::last_key_down_repeated` answers (set by
+    /// `VisualTestContext::simulate_input_method_text`).
+    key_down_repeated: bool,
     pub(crate) fast_popup_host: crate::fast::beyond_window::test_host::TestPopupHost,
 }
 
@@ -190,6 +193,7 @@ impl TestWindow {
             decorations: Decorations::default(),
             external_drag_files: Vec::new(),
             start_external_drag_result: false,
+            key_down_repeated: false,
             fast_popup_host: Default::default(),
         })))
     }
@@ -421,6 +425,11 @@ impl TestWindow {
         self.0.lock().start_external_drag_result = result;
     }
 
+    /// Arke: what [`Window::last_key_down_repeated`] answers from now on.
+    pub fn set_key_down_repeated(&self, repeated: bool) {
+        self.0.lock().key_down_repeated = repeated;
+    }
+
     /// How many times the window asked the platform to start moving it
     /// ([`Window::start_window_move`]).
     pub fn window_moves(&self) -> usize {
@@ -561,6 +570,10 @@ impl PlatformWindow for TestWindow {
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
         WindowBackgroundAppearance::Opaque
+    }
+
+    fn last_key_down_repeated(&self) -> bool {
+        self.0.lock().key_down_repeated
     }
 
     fn is_subpixel_rendering_supported(&self) -> bool {

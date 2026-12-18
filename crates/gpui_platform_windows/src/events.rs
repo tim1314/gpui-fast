@@ -447,6 +447,9 @@ impl WindowsWindowInner {
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
     pub(crate) fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        // Bit 30: the key was down before this message (the keyboard repeating it).
+        let repeated = lparam.0 & (0x1 << 30) > 0;
+        self.state.last_key_down_repeated.set(repeated);
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -454,7 +457,7 @@ impl WindowsWindowInner {
             |keystroke, prefer_character_input| {
                 PlatformInput::KeyDown(KeyDownEvent {
                     keystroke,
-                    is_held: lparam.0 & (0x1 << 30) > 0,
+                    is_held: repeated,
                     prefer_character_input,
                 })
             },

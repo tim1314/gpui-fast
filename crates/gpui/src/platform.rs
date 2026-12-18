@@ -1267,6 +1267,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn visibility(&self) -> WindowVisibility;
     fn is_hovered(&self) -> bool;
     fn background_appearance(&self) -> WindowBackgroundAppearance;
+    /// Arke: whether the last key message was the keyboard repeating a held key (for the text an
+    /// input method hands over instead of a key event). Windows knows it; elsewhere it is false.
+    fn last_key_down_repeated(&self) -> bool {
+        false
+    }
     fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
     fn minimize(&self);
