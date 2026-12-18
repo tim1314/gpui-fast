@@ -31,9 +31,11 @@ use windows::{
                 CoTaskMemFree, DATADIR_GET, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
             },
             DataExchange::{GetClipboardFormatNameW, RegisterClipboardFormatW},
+            Ole::CF_HDROP,
         },
+        UI::Shell::IDataObjectAsyncCapability,
     },
-    core::w,
+    core::{BOOL, Interface as _, w},
 };
 
 /// The one path a drop of virtual files lists.
@@ -105,6 +107,58 @@ pub(crate) fn offers_virtual_files(data: &IDataObject) -> bool {
         // SAFETY: `query` lives for the call.
         format != 0 && unsafe { data.QueryGetData(&query) } == S_OK
     })
+}
+
+/// Whether `data` lists files (`CF_HDROP`) that it only hands over to a drop that told it it
+/// finishes later (`IDataObjectAsyncCapability`), once the drop has returned: a browser downloads
+/// what a web page drags out then. Only asked of a drag that handed over no files.
+pub(crate) fn makes_files_later(data: &IDataObject) -> bool {
+    let Ok(capability) = data.cast::<IDataObjectAsyncCapability>() else {
+        return false;
+    };
+    // SAFETY: plain call on a live interface.
+    let finishes_later = unsafe { capability.GetAsyncMode() }.is_ok_and(BOOL::as_bool);
+    let query = FORMATETC {
+        cfFormat: CF_HDROP.0,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    };
+    // SAFETY: `query` lives for the call.
+    finishes_later && unsafe { data.QueryGetData(&query) } == S_OK
+}
+
+/// Whether `CF_HDROP` is among the formats `data` lists. Some sources (WinSCP) list it and hand it
+/// over, while `QueryGetData` says they don't have it.
+pub(crate) fn lists_files(data: &IDataObject) -> bool {
+    listed_formats(data)
+        .iter()
+        .any(|&(format, _)| format == CF_HDROP.0)
+}
+
+/// The formats `data` lists and their media, at most 64.
+fn listed_formats(data: &IDataObject) -> Vec<(u16, u32)> {
+    // SAFETY: enumerating is read-only; each FORMATETC's target device is freed as documented.
+    unsafe {
+        let Ok(list) = data.EnumFormatEtc(DATADIR_GET.0 as u32) else {
+            return Vec::new();
+        };
+        let mut formats = Vec::new();
+        while formats.len() < 64 {
+            let mut one = [FORMATETC::default()];
+            let mut fetched = 0;
+            if list.Next(&mut one, Some(&mut fetched)) != S_OK || fetched == 0 {
+                break;
+            }
+            let [format] = one;
+            if !format.ptd.is_null() {
+                CoTaskMemFree(Some(format.ptd as _));
+            }
+            formats.push((format.cfFormat, format.tymed));
+        }
+        formats
+    }
 }
 
 /// The formats `data` offers, by name, at most 64 (for a log line).

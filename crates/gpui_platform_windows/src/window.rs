@@ -1408,8 +1408,13 @@ pub(crate) unsafe fn dropped_paths(idata_obj: &IDataObject) -> Option<SmallVec<[
         listed => {
             if crate::virtual_drop::offers_virtual_files(idata_obj) {
                 Some(marker(crate::virtual_drop::VIRTUAL_DROP_ROOT))
+            } else if listed.is_some() {
+                Some(marker(crate::virtual_drop::SHELL_DROP_ROOT))
             } else {
-                listed.map(|_| marker(crate::virtual_drop::SHELL_DROP_ROOT))
+                // Refused now, but made once the drop has returned (a browser's download): the
+                // app asks for them in the background, as for virtual files.
+                crate::virtual_drop::makes_files_later(idata_obj)
+                    .then(|| marker(crate::virtual_drop::VIRTUAL_DROP_ROOT))
             }
         }
     }
@@ -1425,7 +1430,9 @@ unsafe fn listed_paths(idata_obj: &IDataObject) -> Option<SmallVec<[PathBuf; 2]>
         tymed: TYMED_HGLOBAL.0 as _,
     };
     unsafe {
-        if idata_obj.QueryGetData(&config as _) != S_OK {
+        if idata_obj.QueryGetData(&config as _) != S_OK
+            && !crate::virtual_drop::lists_files(idata_obj)
+        {
             return None;
         }
         // Arke: some sources (WeChat) say they have CF_HDROP while the drag passes over but only
