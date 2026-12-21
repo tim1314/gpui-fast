@@ -995,6 +995,8 @@ impl PlatformWindow for WindowsWindow {
                     // Windows may deny activation. A launcher forwarding an open
                     // request can grant permission with AllowSetForegroundWindow.
                     let _ = SetForegroundWindow(hwnd);
+                    let _ = BringWindowToTop(hwnd);
+                    let _ = SetFocus(Some(hwnd));
                 }
             })
             .detach();
