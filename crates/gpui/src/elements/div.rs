@@ -4400,11 +4400,6 @@ fn handle_tooltip_check_visible_and_update(
 
     let is_hovered = check_is_hovered(window)
         || (tooltip_is_hoverable && tooltip_bounds.contains(&window.mouse_position()));
-    eprintln!(
-        "PROBE prepaint: is_hovered={is_hovered} outside={} hit={}",
-        window.fast_pointer_outside,
-        window.mouse_hit_test.ids.len()
-    );
     let action = match active_tooltip.borrow().as_ref() {
         Some(ActiveTooltip::Visible { tooltip, .. }) => {
             if is_hovered {
