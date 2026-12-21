@@ -116,3 +116,49 @@ fn test_press_cancels_pending_tooltip(cx: &mut TestAppContext) {
 fn test_tooltip_shows_without_press(cx: &mut TestAppContext) {
     assert!(run(cx, false) > 0);
 }
+
+/// A tooltip goes when the pointer leaves the window, with no move inside it first: the exit
+/// event alone must clear it.
+#[crate::test]
+fn test_tooltip_goes_when_the_pointer_leaves(cx: &mut TestAppContext) {
+    use crate::{MouseExitEvent, VisualTestContext, point, px};
+
+    struct TipCard;
+    impl Render for TipCard {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().debug_selector(|| "tip-card".to_owned()).child("tip")
+        }
+    }
+    struct Button;
+    impl Render for Button {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .id("button")
+                    .size(px(50.))
+                    .tooltip(|_, cx| cx.new(|_| TipCard).into()),
+            )
+        }
+    }
+    let window = cx.add_window(|_, _| Button);
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_mouse_move(point(px(10.), px(10.)), None, Default::default());
+    vcx.executor().advance_clock(PAST_DELAY);
+    vcx.run_until_parked();
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("tip-card").is_some(),
+        "shown after the delay"
+    );
+    vcx.simulate_event(MouseExitEvent {
+        position: point(px(10.), px(10.)),
+        ..Default::default()
+    });
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("tip-card").is_none(),
+        "gone with the pointer"
+    );
+}

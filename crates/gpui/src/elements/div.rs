@@ -3552,7 +3552,10 @@ impl Interactivity {
                     let pending_mouse_down = pending_mouse_down.clone();
                     let source_bounds = element_state.tooltip_source_bounds.clone();
                     move |window: &Window| {
-                        !window.last_input_was_keyboard()
+                        // A pointer that left the window is not on the element any more,
+                        // wherever it was when it left.
+                        !window.fast_pointer_outside
+                            && !window.last_input_was_keyboard()
                             && pending_mouse_down.borrow().is_none()
                             && source_bounds.as_ref().is_some_and(|bounds| {
                                 bounds.get().contains(&window.mouse_position())
@@ -4397,6 +4400,11 @@ fn handle_tooltip_check_visible_and_update(
 
     let is_hovered = check_is_hovered(window)
         || (tooltip_is_hoverable && tooltip_bounds.contains(&window.mouse_position()));
+    eprintln!(
+        "PROBE prepaint: is_hovered={is_hovered} outside={} hit={}",
+        window.fast_pointer_outside,
+        window.mouse_hit_test.ids.len()
+    );
     let action = match active_tooltip.borrow().as_ref() {
         Some(ActiveTooltip::Visible { tooltip, .. }) => {
             if is_hovered {
