@@ -1,5 +1,5 @@
 use crate::{
-    AssetSource, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
+    AssetSource, Bounds, DevicePixels, IsZero, RenderImage, Result, SharedString, Size,
     swap_rgba_pa_to_bgra,
 };
 use gpui_util::collections::FxHashMap;
@@ -29,6 +29,10 @@ const EMOJI_FONT_FAMILIES: &[&str] = cfg_select! {
 fn is_emoji_presentation(c: char) -> bool {
     CodePointSetData::new::<EmojiPresentation>().contains(c)
 }
+
+/// Most pixels drawn on a side of a picture: a whole one ([`SvgRenderer::render_parsed`] caps it
+/// there) or a part of a bigger one ([`SvgRenderer::render_parsed_part`]).
+pub const MAX_SVG_SIDE: u32 = 8192;
 
 fn font_has_char(db: &usvg::fontdb::Database, id: usvg::fontdb::ID, ch: char) -> bool {
     db.with_face_data(id, |font_data, face_index| {
@@ -262,6 +266,45 @@ impl SvgRenderer {
         let mut image = RenderImage::new(SmallVec::from_const([Frame::new(buffer)]));
         image.scale_factor = image_scale_factor;
         Ok(Arc::new(image))
+    }
+
+    /// Rasterizes one part of a parsed SVG drawn at `full` (an exact size in device pixels, which
+    /// may be far beyond [`MAX_SVG_SIDE`]): the pixels of `part`, a rectangle of that picture
+    /// counted from its top-left. A picture too big to draw whole can be drawn sharp piece by
+    /// piece. `part` is at most [`MAX_SVG_SIDE`] each way, or this is an error.
+    pub fn render_parsed_part(
+        &self,
+        svg: &ParsedSvg,
+        full: Size<DevicePixels>,
+        part: Bounds<DevicePixels>,
+    ) -> Result<Arc<RenderImage>, usvg::Error> {
+        let side = MAX_SVG_SIDE as i32;
+        let (width, height) = (part.size.width.0, part.size.height.0);
+        if full.width.0 <= 0
+            || full.height.0 <= 0
+            || width <= 0
+            || height <= 0
+            || width > side
+            || height > side
+        {
+            return Err(usvg::Error::InvalidSize);
+        }
+        let svg_size = svg.0.size();
+        let mut pixmap = Pixmap::new(width as u32, height as u32).ok_or(usvg::Error::InvalidSize)?;
+        let transform = resvg::tiny_skia::Transform::from_scale(
+            full.width.0 as f32 / svg_size.width(),
+            full.height.0 as f32 / svg_size.height(),
+        )
+        .post_translate(-(part.origin.x.0 as f32), -(part.origin.y.0 as f32));
+        resvg::render(&svg.0, transform, &mut pixmap.as_mut());
+        let mut buffer =
+            image::ImageBuffer::from_raw(pixmap.width(), pixmap.height(), pixmap.take()).unwrap();
+        for pixel in buffer.chunks_exact_mut(4) {
+            swap_rgba_pa_to_bgra(pixel);
+        }
+        Ok(Arc::new(RenderImage::new(SmallVec::from_const([
+            Frame::new(buffer),
+        ]))))
     }
 
     /// Renders the given bytes into an image buffer.
