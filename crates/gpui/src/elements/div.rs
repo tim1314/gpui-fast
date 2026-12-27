@@ -58,7 +58,7 @@ pub struct GroupStyle {
 
     /// The specific style refinement that this group would apply
     /// to its children.
-    pub style: Box<StyleRefinement>,
+    pub style: StyleRefinement,
 }
 
 /// An event for when a drag is moving over this element, with the given state type.
@@ -882,7 +882,7 @@ pub trait InteractiveElement: Sized {
     ) -> Self {
         self.interactivity().group_hover_style = crate::fast::interactivity::rare(GroupStyle {
             group: group_name.into(),
-            style: Box::new(f(StyleRefinement::default())),
+            style: f(StyleRefinement::default()),
         });
         self
     }
@@ -1265,7 +1265,7 @@ pub trait InteractiveElement: Sized {
             TypeId::of::<S>(),
             GroupStyle {
                 group: group_name.into(),
-                style: Box::new(f(StyleRefinement::default())),
+                style: f(StyleRefinement::default()),
             },
         ));
         self
@@ -1387,13 +1387,17 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// UIA `AutomationId` on Windows, `AXIdentifier` on macOS, and AT-SPI
     /// `AccessibleId` on Linux stacks whose deployed adapter exposes it.
     fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.author_id = Some(id.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.author_id = Some(id.into());
+        }
         self
     }
 
     /// Set the accessible label for this element.
     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.label = Some(label.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.label = Some(label.into());
+        }
         self
     }
 
@@ -1402,7 +1406,9 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// that assistive technology announces after the name, role, and value -
     /// for example a settings subtitle or a hint.
     fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.description = Some(description.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.description = Some(description.into());
+        }
         self
     }
 
@@ -1412,7 +1418,9 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Note that this does not create a keymap. It simply instructs assistive
     /// technology what the keymap is.
     fn aria_keyshortcuts(mut self, keyshortcuts: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.keyshortcuts = Some(keyshortcuts.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.keyshortcuts = Some(keyshortcuts.into());
+        }
         self
     }
 
@@ -1421,7 +1429,9 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// `AccessKey`). Like [`Self::aria_keyshortcuts`], it only tells assistive technology; it
     /// doesn't bind the key.
     fn aria_access_key(mut self, key: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.access_key = Some(key.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.access_key = Some(key.into());
+        }
         self
     }
 
@@ -1493,7 +1503,9 @@ pub trait StatefulInteractiveElement: InteractiveElement {
 
     /// Set the selected state for this element.
     fn aria_selected(mut self, selected: bool) -> Self {
-        self.interactivity().aria.selected = Some(selected);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.selected = Some(selected);
+        }
         self
     }
 
@@ -1502,106 +1514,140 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// Note that this does not block input events or focus on its own; it only
     /// reports the disabled state in the accessibility tree.
     fn aria_disabled(mut self, disabled: bool) -> Self {
-        self.interactivity().aria.disabled = disabled;
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.disabled = disabled;
+        }
         self
     }
 
     /// Set the expanded state for this element.
     fn aria_expanded(mut self, expanded: bool) -> Self {
-        self.interactivity().aria.expanded = Some(expanded);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.expanded = Some(expanded);
+        }
         self
     }
 
     /// Set the toggled state for this element.
     fn aria_toggled(mut self, toggled: accesskit::Toggled) -> Self {
-        self.interactivity().aria.toggled = Some(toggled);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.toggled = Some(toggled);
+        }
         self
     }
 
     /// Set the numeric value for this element.
     fn aria_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria.numeric_value = Some(value);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.numeric_value = Some(value);
+        }
         self
     }
 
     /// Set the step by which assistive technology should expect the numeric
     /// value of this element to change (e.g. when incrementing a spin button).
     fn aria_numeric_value_step(mut self, step: f64) -> Self {
-        self.interactivity().aria.numeric_value_step = Some(step);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.numeric_value_step = Some(step);
+        }
         self
     }
 
     /// Set the string value of this element, e.g. the text content of a simple
     /// text input.
     fn aria_value(mut self, value: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.value = Some(value.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.value = Some(value.into());
+        }
         self
     }
 
     /// Set the placeholder text reported to assistive technology for this
     /// element, shown when a text input is empty.
     fn aria_placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
-        self.interactivity().aria.placeholder = Some(placeholder.into());
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.placeholder = Some(placeholder.into());
+        }
         self
     }
 
     /// Set the minimum numeric value for this element.
     fn aria_min_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria.min_numeric_value = Some(value);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.min_numeric_value = Some(value);
+        }
         self
     }
 
     /// Set the maximum numeric value for this element.
     fn aria_max_numeric_value(mut self, value: f64) -> Self {
-        self.interactivity().aria.max_numeric_value = Some(value);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.max_numeric_value = Some(value);
+        }
         self
     }
 
     /// Set the orientation of this element.
     fn aria_orientation(mut self, orientation: accesskit::Orientation) -> Self {
-        self.interactivity().aria.orientation = Some(orientation);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.orientation = Some(orientation);
+        }
         self
     }
 
     /// Set the heading level of this element.
     fn aria_level(mut self, level: usize) -> Self {
-        self.interactivity().aria.level = Some(level);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.level = Some(level);
+        }
         self
     }
 
     /// Set the position in set of this element.
     fn aria_position_in_set(mut self, position: usize) -> Self {
-        self.interactivity().aria.position_in_set = Some(position);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.position_in_set = Some(position);
+        }
         self
     }
 
     /// Set the size of set for this element.
     fn aria_size_of_set(mut self, size: usize) -> Self {
-        self.interactivity().aria.size_of_set = Some(size);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.size_of_set = Some(size);
+        }
         self
     }
 
     /// Set the row index for this element.
     fn aria_row_index(mut self, index: usize) -> Self {
-        self.interactivity().aria.row_index = Some(index);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.row_index = Some(index);
+        }
         self
     }
 
     /// Set the column index for this element.
     fn aria_column_index(mut self, index: usize) -> Self {
-        self.interactivity().aria.column_index = Some(index);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.column_index = Some(index);
+        }
         self
     }
 
     /// Set the row count for this element.
     fn aria_row_count(mut self, count: usize) -> Self {
-        self.interactivity().aria.row_count = Some(count);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.row_count = Some(count);
+        }
         self
     }
 
     /// Set the column count for this element.
     fn aria_column_count(mut self, count: usize) -> Self {
-        self.interactivity().aria.column_count = Some(count);
+        if crate::fast::a11y::recording() {
+            self.interactivity().aria.column_count = Some(count);
+        }
         self
     }
 
@@ -1687,7 +1733,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     {
         self.interactivity().group_active_style = crate::fast::interactivity::rare(GroupStyle {
             group: group_name.into(),
-            style: Box::new(f(StyleRefinement::default())),
+            style: f(StyleRefinement::default()),
         });
         self
     }
@@ -1969,7 +2015,7 @@ pub struct Div {
     // Kept out of line because builder methods move the `Div` by value on every call,
     // and `Interactivity` is over a kilobyte.
     interactivity: InteractivityBox,
-    children: SmallVec<[StackSafe<AnyElement>; 2]>,
+    children: SmallVec<[StackSafe<AnyElement>; 8]>,
     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
     image_cache: Option<Box<dyn ImageCacheProvider>>,
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
@@ -2016,7 +2062,7 @@ impl Div {
 /// a child element of the `Div`. These IDs are used to query the layout engine for the computed
 /// bounds of the children after the layout phase is complete.
 pub struct DivFrameState {
-    child_layout_ids: SmallVec<[LayoutId; 2]>,
+    child_layout_ids: SmallVec<[LayoutId; 8]>,
 }
 
 /// Interactivity state displayed an manipulated in the inspector.
@@ -2332,7 +2378,7 @@ pub struct Interactivity {
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
-    pub base_style: Box<StyleRefinement>,
+    pub base_style: StyleRefinement,
     pub(crate) focus_style: Option<Box<StyleRefinement>>,
     pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
@@ -2416,10 +2462,10 @@ impl Interactivity {
             cx,
             |inspector_state: &mut Option<DivInspectorState>, _window| {
                 if let Some(inspector_state) = inspector_state {
-                    self.base_style = inspector_state.base_style.clone();
+                    self.base_style = (*inspector_state.base_style).clone();
                 } else {
                     *inspector_state = Some(DivInspectorState {
-                        base_style: self.base_style.clone(),
+                        base_style: Box::new(self.base_style.clone()),
                         bounds: Default::default(),
                         content_size: Default::default(),
                     })
@@ -3213,7 +3259,7 @@ impl Interactivity {
             }
         }
 
-        let drag_cursor_style = self.base_style.as_ref().mouse_cursor;
+        let drag_cursor_style = self.base_style.mouse_cursor;
 
         let mut drag_listener = mem::take(&mut self.drag_listener);
         let drop_listeners = mem::take(&mut self.drop_listeners);

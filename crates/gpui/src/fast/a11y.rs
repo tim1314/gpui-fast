@@ -38,7 +38,37 @@ use crate::{
 };
 use accesskit::{Action, NodeId};
 use gpui_util::collections::FxHashMap;
-use std::{mem, ops::Range, rc::Rc};
+use std::{cell::Cell, mem, ops::Range, rc::Rc};
+
+thread_local! {
+    /// Whether elements are recording accessible properties for this draw. Outside a draw
+    /// (tests building elements on their own) they are, so nothing is silently dropped.
+    static ARIA_RECORDING: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Restores the previous accessibility recording state when it drops.
+pub(crate) struct AriaRecording(bool);
+
+impl AriaRecording {
+    /// Records accessible properties while this guard lives if `active`: without a client
+    /// attached the properties are read by nothing, so elements skip storing them (and
+    /// allocating their accessible-state box).
+    pub(crate) fn enter(active: bool) -> Self {
+        Self(ARIA_RECORDING.with(|state| state.replace(active)))
+    }
+}
+
+impl Drop for AriaRecording {
+    fn drop(&mut self) {
+        ARIA_RECORDING.with(|state| state.set(self.0));
+    }
+}
+
+/// Whether accessible properties set on elements now are kept.
+#[inline]
+pub(crate) fn recording() -> bool {
+    ARIA_RECORDING.with(Cell::get)
+}
 
 /// What an element's [`A11ySubtreeBuilder`] did to its parent's children.
 ///

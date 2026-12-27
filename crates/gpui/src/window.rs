@@ -4613,7 +4613,9 @@ impl Window {
         self.tooltip_bounds.take();
 
         self.a11y.sync_active_flag();
-        if self.a11y.is_active() {
+        let a11y_active = self.a11y.is_active();
+        let _aria_recording = crate::fast::a11y::AriaRecording::enter(a11y_active);
+        if a11y_active {
             self.a11y.begin_frame();
         }
 

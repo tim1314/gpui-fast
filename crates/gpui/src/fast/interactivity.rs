@@ -1,6 +1,7 @@
 //! Compact storage for an element's rarely used interactivity: lazily allocated listener lists and accessibility properties.
 
 use crate::AriaProperties;
+use smallvec::SmallVec;
 use std::{
     mem,
     ops::{Deref, DerefMut},
@@ -87,10 +88,11 @@ pub(crate) fn rare_option<T>(value: Option<T>) -> Rare<T> {
 /// of its builder. As `Vec`s they were 500 of its bytes, copied every time.
 ///
 /// [`Interactivity`]: crate::Interactivity
-// A boxed `Vec` is one pointer where a `Vec` is three, which is the point;
-// the second allocation is paid only by a list that has something in it.
+// A boxed `SmallVec` is one pointer where a `Vec` is three, which is the
+// point; its first item lives in the box, so a list with one listener costs
+// a single allocation and a list with none costs none.
 #[allow(clippy::box_collection)]
-pub(crate) struct LazyVec<T>(Option<Box<Vec<T>>>);
+pub(crate) struct LazyVec<T>(Option<Box<SmallVec<[T; 1]>>>);
 
 impl<T> Default for LazyVec<T> {
     fn default() -> Self {
@@ -106,11 +108,11 @@ impl<T: Clone> Clone for LazyVec<T> {
 
 impl<T> LazyVec<T> {
     pub(crate) fn push(&mut self, item: T) {
-        self.0.get_or_insert_with(Default::default).push(item);
+        self.0.get_or_insert_with(Box::default).push(item);
     }
 
     /// Takes every item out, leaving the list empty.
-    pub(crate) fn drain(&mut self, _: std::ops::RangeFull) -> std::vec::IntoIter<T> {
+    pub(crate) fn drain(&mut self, _: std::ops::RangeFull) -> smallvec::IntoIter<[T; 1]> {
         mem::take(self).into_iter()
     }
 }
@@ -119,16 +121,17 @@ impl<T> Deref for LazyVec<T> {
     type Target = [T];
 
     fn deref(&self) -> &[T] {
-        self.0.as_deref().map_or(&[], Vec::as_slice)
+        self.0.as_deref().map_or(&[], SmallVec::as_slice)
     }
 }
 
 impl<T> IntoIterator for LazyVec<T> {
     type Item = T;
-    type IntoIter = std::vec::IntoIter<T>;
+    type IntoIter = smallvec::IntoIter<[T; 1]>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.map(|items| *items).unwrap_or_default().into_iter()
+        self.0
+            .map_or_else(|| SmallVec::new().into_iter(), |items| (*items).into_iter())
     }
 }
 
