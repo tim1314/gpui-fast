@@ -43,11 +43,14 @@ pub use platform::WindowsPlatform;
 pub use gpui_renderer_d3d11::adapter_luid;
 
 // Arke: the keys and the effect of drags from other programs (see `drop_effect.rs`).
-pub use drop_effect::{DropEffect, dragged_with_right_button, drop_allows, set_drop_effect};
+pub use drop_effect::{
+    DropEffect, dragged_with_right_button, drop_allows, set_drop_effect, set_drop_may_wait,
+};
 // Arke: drops of virtual files (see `virtual_drop.rs`).
+pub use platform::handle_message;
 pub use virtual_drop::{
-    SHELL_DROP_ROOT, VIRTUAL_DROP_ROOT, drop_paths, is_shell_drop, is_virtual_drop,
-    take_dropped_data_object,
+    SHELL_DROP_ROOT, VIRTUAL_DROP_ROOT, before_drop_returns, drop_paths, is_shell_drop,
+    is_virtual_drop, take_dropped_data_object,
 };
 // Arke: Windows' modal drag loop runs inside event dispatch (see `begin_modal_drag`).
 pub use window::{ModalDragGuard, begin_modal_drag};

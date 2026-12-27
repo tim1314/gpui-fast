@@ -564,7 +564,10 @@ mod tests {
             let (_, created_before, hits_before) = cache_stats(&cached);
             let cached_layout = cached.layout_line(text, font_size, &runs);
             let cached_reports = cached_sink.take();
-            assert_eq!(first_reports, cached_reports, "{label}: retry reports differ");
+            assert_eq!(
+                first_reports, cached_reports,
+                "{label}: retry reports differ"
+            );
             let (_, created_after, hits_after) = cache_stats(&cached);
             assert_eq!(
                 created_after, created_before,

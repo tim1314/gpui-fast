@@ -290,7 +290,8 @@ impl SvgRenderer {
             return Err(usvg::Error::InvalidSize);
         }
         let svg_size = svg.0.size();
-        let mut pixmap = Pixmap::new(width as u32, height as u32).ok_or(usvg::Error::InvalidSize)?;
+        let mut pixmap =
+            Pixmap::new(width as u32, height as u32).ok_or(usvg::Error::InvalidSize)?;
         let transform = resvg::tiny_skia::Transform::from_scale(
             full.width.0 as f32 / svg_size.width(),
             full.height.0 as f32 / svg_size.height(),

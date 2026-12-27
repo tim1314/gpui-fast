@@ -266,7 +266,12 @@ impl PlatformTextSystem for DirectWriteTextSystem {
 impl DirectWriteState {
     /// Reports the graphemes of `layout` that fell back to the `.notdef` glyph, which DirectWrite
     /// shapes once no font in the fallback chain covers a character.
-    pub(crate) fn report_missing_glyphs(&self, text: &str, font_runs: &[FontRun], layout: &LineLayout) {
+    pub(crate) fn report_missing_glyphs(
+        &self,
+        text: &str,
+        font_runs: &[FontRun],
+        layout: &LineLayout,
+    ) {
         let Some(sink) = &self.missing_glyph_sink else {
             return;
         };
@@ -557,7 +562,8 @@ impl DirectWriteState {
             let interval = match intervals.get(&key).copied() {
                 Some(interval) => interval,
                 None => {
-                    let crate::fast::text_format_cache::Shaper::Write(fast_state) = fast_shaper else {
+                    let crate::fast::text_format_cache::Shaper::Write(fast_state) = fast_shaper
+                    else {
                         return Err(crate::fast::text_format_cache::ShapeError::NeedsWrite);
                     };
                     let font_id = first_run.font_id;

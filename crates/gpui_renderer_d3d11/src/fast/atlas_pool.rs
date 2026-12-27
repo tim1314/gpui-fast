@@ -195,7 +195,13 @@ pub(crate) fn install(
 }
 
 pub(crate) fn connect(session: &crate::D3D11Session, renderer: &crate::D3D11Renderer) {
-    renderer.atlas.state.lock().backend.fast_pool.set_wake(&session.fast_idle_flush);
+    renderer
+        .atlas
+        .state
+        .lock()
+        .backend
+        .fast_pool
+        .set_wake(&session.fast_idle_flush);
 }
 
 fn request_flush(wake: Weak<OnceLock<Submission>>) {
@@ -385,7 +391,9 @@ fn schedule(cache: &Arc<Mutex<Cache>>, delay: Duration) -> bool {
 }
 
 fn remaining(deadline: Instant, now: Instant) -> Option<Duration> {
-    deadline.checked_duration_since(now).filter(|delay| !delay.is_zero())
+    deadline
+        .checked_duration_since(now)
+        .filter(|delay| !delay.is_zero())
 }
 
 unsafe extern "system" fn on_idle(
@@ -441,7 +449,12 @@ pub(crate) fn acquire_texture(
     }
     drop(cache);
     let mut texture = None;
-    unsafe { textures.device.CreateTexture2D(desc, None, Some(&mut texture)) }.ok()?;
+    unsafe {
+        textures
+            .device
+            .CreateTexture2D(desc, None, Some(&mut texture))
+    }
+    .ok()?;
     let texture = texture?;
     let mut view = None;
     unsafe {
@@ -474,7 +487,10 @@ pub(crate) fn validate_upload(
         AtlasTextureKind::Polychrome | AtlasTextureKind::Subpixel => 4,
     };
     check_length(size, bpp, bytes).map_err(|expected| {
-        anyhow::anyhow!("atlas upload requires {expected} bytes, got {}", bytes.len())
+        anyhow::anyhow!(
+            "atlas upload requires {expected} bytes, got {}",
+            bytes.len()
+        )
     })
 }
 
@@ -622,12 +638,9 @@ pub(crate) fn upload(
         let mut x = 0u32;
         while x < tile_w {
             let strip_w = (tile_w - x).min(side);
-            let Some((strip, mapped)) = acquire_staging_strip(
-                &textures.device,
-                &textures.device_context,
-                &mut cache,
-                side,
-            ) else {
+            let Some((strip, mapped)) =
+                acquire_staging_strip(&textures.device, &textures.device_context, &mut cache, side)
+            else {
                 if x == 0 {
                     upload_subrect(
                         &textures.device_context,
@@ -671,7 +684,9 @@ pub(crate) fn upload(
                 let dst_base = mapped.pData as *mut u8;
                 // A full-width, tightly packed strip needs only one copy.
                 // Otherwise keep the original row pitch across horizontal tiles.
-                let source = bytes.as_ptr().add(y as usize * row_bytes + x as usize * bpp_usize);
+                let source = bytes
+                    .as_ptr()
+                    .add(y as usize * row_bytes + x as usize * bpp_usize);
                 if copy_bytes == row_bytes && copy_bytes == dst_pitch {
                     std::ptr::copy_nonoverlapping(source, dst_base, copy_bytes * strip_h as usize);
                 } else {
@@ -734,14 +749,27 @@ impl IdlePump {
             let _ = sender.send(task);
         });
         state.backend.fast_pool.set_wake(&registration);
-        Self { registration, tasks }
+        Self {
+            registration,
+            tasks,
+        }
     }
 
     pub(crate) fn flush_one(&self, timeout: Duration) {
-        let task = self.tasks.recv_timeout(timeout).expect("missing idle submission");
+        let task = self
+            .tasks
+            .recv_timeout(timeout)
+            .expect("missing idle submission");
         assert!(task(), "idle flush did not run on the context owner");
         assert!(self.tasks.try_recv().is_err(), "duplicate idle submission");
-        assert!(!self.registration.get().unwrap().pending.load(Ordering::Acquire));
+        assert!(
+            !self
+                .registration
+                .get()
+                .unwrap()
+                .pending
+                .load(Ordering::Acquire)
+        );
     }
 }
 
@@ -765,9 +793,9 @@ mod tests {
     use windows::core::Interface;
 
     use super::{
-        MAX_MONOCHROME_POOL, MAX_POLYCHROME_POOL, MAX_POOLED_TEXTURE_BYTES, MAX_SUBPIXEL_POOL,
-        LARGE_LIMIT, LARGE_SIDE, SMALL_LIMIT, STAGING_BUDGET, reset_atlas_upload_stats,
-        take_atlas_upload_stats,
+        LARGE_LIMIT, LARGE_SIDE, MAX_MONOCHROME_POOL, MAX_POLYCHROME_POOL,
+        MAX_POOLED_TEXTURE_BYTES, MAX_SUBPIXEL_POOL, SMALL_LIMIT, STAGING_BUDGET,
+        reset_atlas_upload_stats, take_atlas_upload_stats,
     };
     use crate::directx_atlas::DirectXAtlas;
     use crate::fast::layers::tests::{create_device, read_back_bgra};
@@ -849,7 +877,18 @@ mod tests {
         assert_ne!(tex_fresh, tex_1200x600);
         assert_ne!(tex_fresh, tex_700x700);
         assert_ne!(tex_fresh, tex_900x900);
-        assert_eq!(atlas.state.lock().backend.fast_pool.cache.lock().polychrome.len(), 1);
+        assert_eq!(
+            atlas
+                .state
+                .lock()
+                .backend
+                .fast_pool
+                .cache
+                .lock()
+                .polychrome
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -880,13 +919,25 @@ mod tests {
                 backend.remove(tile);
             }
             let expected_overflow_bytes = overflow * 600 * 600 * bpp;
-            assert_eq!(backend.fast_pool.take_freed_bytes(), expected_overflow_bytes);
+            assert_eq!(
+                backend.fast_pool.take_freed_bytes(),
+                expected_overflow_bytes
+            );
             assert_eq!(backend.fast_pool.take_freed_bytes(), 0);
         }
 
-        assert_eq!(backend.fast_pool.cache.lock().monochrome.len(), MAX_MONOCHROME_POOL);
-        assert_eq!(backend.fast_pool.cache.lock().polychrome.len(), MAX_POLYCHROME_POOL);
-        assert_eq!(backend.fast_pool.cache.lock().subpixel.len(), MAX_SUBPIXEL_POOL);
+        assert_eq!(
+            backend.fast_pool.cache.lock().monochrome.len(),
+            MAX_MONOCHROME_POOL
+        );
+        assert_eq!(
+            backend.fast_pool.cache.lock().polychrome.len(),
+            MAX_POLYCHROME_POOL
+        );
+        assert_eq!(
+            backend.fast_pool.cache.lock().subpixel.len(),
+            MAX_SUBPIXEL_POOL
+        );
         Ok(())
     }
 
@@ -940,9 +991,14 @@ mod tests {
         let bytes = make_pattern_bytes(600, 600, 23);
         let short = &bytes[..bytes.len() - 1];
         let reject = || {
-            assert!(atlas
-                .get_or_insert_with(image_key(2), &mut || Ok(Some((size, Cow::Borrowed(short)))))
-                .is_err());
+            assert!(
+                atlas
+                    .get_or_insert_with(image_key(2), &mut || Ok(Some((
+                        size,
+                        Cow::Borrowed(short)
+                    ))))
+                    .is_err()
+            );
         };
         reject();
         {
@@ -962,7 +1018,9 @@ mod tests {
             assert_eq!(lock.backend.fast_pool.cache.lock().polychrome.len(), 1);
         }
         let tile = atlas
-            .get_or_insert_with(image_key(2), &mut || Ok(Some((size, Cow::Borrowed(&bytes)))))?
+            .get_or_insert_with(image_key(2), &mut || {
+                Ok(Some((size, Cow::Borrowed(&bytes))))
+            })?
             .expect("retry inserts the image");
         assert_eq!(d3d_texture(&atlas, &tile), page);
         assert_tile_pixels_match(&device, &context, &atlas, &tile, 600, 600, &bytes)
@@ -984,13 +1042,30 @@ mod tests {
         }
         {
             let lock = atlas.state.lock();
-            assert_eq!(lock.backend.fast_pool.cache.lock().polychrome.len(), MAX_POLYCHROME_POOL);
+            assert_eq!(
+                lock.backend.fast_pool.cache.lock().polychrome.len(),
+                MAX_POLYCHROME_POOL
+            );
             assert!(!lock.backend.fast_pool.cache.lock().staging.large.is_empty());
             assert!(lock.backend.fast_pool.cache.lock().staging.large.len() <= LARGE_LIMIT);
-            assert_eq!(lock.backend.fast_pool.cache.lock().freed_bytes, 600 * 600 * 4);
+            assert_eq!(
+                lock.backend.fast_pool.cache.lock().freed_bytes,
+                600 * 600 * 4
+            );
         }
         let _small = insert_polychrome(&atlas, count, 256, 256);
-        assert!(!atlas.state.lock().backend.fast_pool.cache.lock().staging.small.is_empty());
+        assert!(
+            !atlas
+                .state
+                .lock()
+                .backend
+                .fast_pool
+                .cache
+                .lock()
+                .staging
+                .small
+                .is_empty()
+        );
 
         let (new_device, new_context) = warp();
         atlas.handle_device_lost(&new_device, &new_context);
@@ -1008,7 +1083,18 @@ mod tests {
 
         let after_loss = insert_polychrome(&atlas, 100, 600, 600);
         assert_ne!(d3d_texture(&atlas, &after_loss), first_tex);
-        assert!(!atlas.state.lock().backend.fast_pool.cache.lock().staging.large.is_empty());
+        assert!(
+            !atlas
+                .state
+                .lock()
+                .backend
+                .fast_pool
+                .cache
+                .lock()
+                .staging
+                .large
+                .is_empty()
+        );
     }
 
     // Smoke check only. WARP may submit before Flush, and this event cannot
@@ -1059,7 +1145,12 @@ mod tests {
             let tile = backend.insert(kind, false, device_size(600, 600), &bytes)?;
             backend.remove(tile);
         }
-        let small = backend.insert(AtlasTextureKind::Polychrome, true, device_size(1, 1), &[0; 4])?;
+        let small = backend.insert(
+            AtlasTextureKind::Polychrome,
+            true,
+            device_size(1, 1),
+            &[0; 4],
+        )?;
         backend.remove(small);
         assert_eq!(
             backend.fast_pool.retained_bytes(),
@@ -1105,7 +1196,9 @@ mod tests {
         let (device, context) = warp();
         let atlas = DirectXAtlas::new(&device, &context);
         fill_cache(&atlas)?;
-        let old = atlas.state.lock().backend.fast_pool.cache.lock().polychrome[0].texture.clone();
+        let old = atlas.state.lock().backend.fast_pool.cache.lock().polychrome[0]
+            .texture
+            .clone();
         let pump = super::IdlePump::new(&atlas);
         let marker = mark_uploads(&context)?;
         wait_for_idle(&atlas);
@@ -1128,7 +1221,18 @@ mod tests {
         let (device, context) = warp();
         let atlas = DirectXAtlas::new(&device, &context);
         fill_cache(&atlas)?;
-        assert!(atlas.state.lock().backend.fast_pool.cache.lock().wake.upgrade().is_none());
+        assert!(
+            atlas
+                .state
+                .lock()
+                .backend
+                .fast_pool
+                .cache
+                .lock()
+                .wake
+                .upgrade()
+                .is_none()
+        );
         wait_for_idle(&atlas);
         Ok(())
     }
@@ -1173,7 +1277,12 @@ mod tests {
             backend.insert(kind, false, device_size(1, 1), &[0; 4][..bpp])?;
             assert_eq!(backend.fast_pool.cache.lock().deadline, Some(deadline));
         }
-        backend.insert(AtlasTextureKind::Polychrome, true, device_size(1, 1), &[0; 4])?;
+        backend.insert(
+            AtlasTextureKind::Polychrome,
+            true,
+            device_size(1, 1),
+            &[0; 4],
+        )?;
         assert!(backend.fast_pool.cache.lock().deadline.unwrap() > deadline);
         Ok(())
     }
@@ -1209,10 +1318,8 @@ mod tests {
             device,
             device_context,
         };
-        let mut renderer = crate::D3D11Renderer::new_offscreen(
-            &devices,
-            crate::fast::frame::font_params(),
-        )?;
+        let mut renderer =
+            crate::D3D11Renderer::new_offscreen(&devices, crate::fast::frame::font_params())?;
         fill_cache(&renderer.atlas)?;
         let tile = insert_polychrome(&renderer.atlas, 0, 1100, 600);
         let live = d3d_texture(&renderer.atlas, &tile);
@@ -1274,8 +1381,12 @@ mod tests {
 
         let tile = {
             let mut lock = atlas.state.lock();
-            lock.backend
-                .insert(AtlasTextureKind::Polychrome, true, device_size(width, height), &bytes)?
+            lock.backend.insert(
+                AtlasTextureKind::Polychrome,
+                true,
+                device_size(width, height),
+                &bytes,
+            )?
         };
         {
             let lock = atlas.state.lock();
@@ -1403,13 +1514,24 @@ mod tests {
     fn staging_tiers_share_one_byte_budget() {
         let (device, context) = warp();
         let atlas = DirectXAtlas::new(&device, &context);
-        atlas.state.lock().backend.fast_pool.cache.lock().staging.force_busy = true;
+        atlas
+            .state
+            .lock()
+            .backend
+            .fast_pool
+            .cache
+            .lock()
+            .staging
+            .force_busy = true;
         reset_atlas_upload_stats();
         for id in 0..48 {
             insert_polychrome(&atlas, id, 256, 256);
         }
         let stats = take_atlas_upload_stats();
-        assert_eq!((stats.strip_hits, stats.strip_waits, stats.fallback_calls), (48, 0, 0));
+        assert_eq!(
+            (stats.strip_hits, stats.strip_waits, stats.fallback_calls),
+            (48, 0, 0)
+        );
         for id in 48..54 {
             insert_polychrome(&atlas, id, 600, 600);
         }
@@ -1419,7 +1541,10 @@ mod tests {
         assert_eq!(staging.large.len(), 5);
         assert!(staging.bytes() <= STAGING_BUDGET);
         let stats = take_atlas_upload_stats();
-        assert_eq!((stats.strip_hits, stats.strip_waits, stats.fallback_calls), (6, 1, 0));
+        assert_eq!(
+            (stats.strip_hits, stats.strip_waits, stats.fallback_calls),
+            (6, 1, 0)
+        );
     }
 
     #[test]
@@ -1446,7 +1571,10 @@ mod tests {
         assert_eq!(renderer.take_atlas_upload_stats_for_test(), (0, 0, 0, 0, 0));
 
         atlas.remove(&image_key(1));
-        assert_eq!(atlas.state.lock().backend.fast_pool.retained_bytes(), (600 * 600 * 4, 0));
+        assert_eq!(
+            atlas.state.lock().backend.fast_pool.retained_bytes(),
+            (600 * 600 * 4, 0)
+        );
         let pump = super::IdlePump::new(&atlas);
         let marker = mark_uploads(&context).expect("mark unstaged upload");
         wait_for_idle(&atlas);
@@ -1459,7 +1587,18 @@ mod tests {
         assert_eq!(super::UPLOAD_STATS.with(|stats| stats.get().strip_hits), 1);
         insert_polychrome(&atlas, 3, 600, 600);
         insert_polychrome(&atlas, 4, 600, 600);
-        assert!(!atlas.state.lock().backend.fast_pool.cache.lock().staging.large.is_empty());
+        assert!(
+            !atlas
+                .state
+                .lock()
+                .backend
+                .fast_pool
+                .cache
+                .lock()
+                .staging
+                .large
+                .is_empty()
+        );
         let (hits, waits, _busy, fallbacks, fallback_bytes) =
             renderer.take_atlas_upload_stats_for_test();
         assert_eq!((hits, waits, fallbacks, fallback_bytes), (3, 0, 0, 0));

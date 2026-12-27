@@ -1865,6 +1865,24 @@ fn is_window_station_visible() -> bool {
     result.is_ok() && flags.dwFlags & WSF_VISIBLE as u32 != 0
 }
 
+thread_local! {
+    /// Arke: the platform whose thread this is, for [`handle_message`].
+    static HERE: RefCell<Weak<WindowsPlatformInner>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Arke: handles `msg` as the app's own loop does, for a loop the app runs while it waits for
+/// something: a key press goes to its window before any window procedure, which ignores it.
+pub fn handle_message(msg: &MSG) {
+    let platform = HERE.with(|here| here.borrow().upgrade());
+    if !platform.is_some_and(|platform| platform.translate_accelerator(msg)) {
+        // SAFETY: `msg` was taken from this thread's queue.
+        unsafe {
+            _ = TranslateMessage(msg);
+            DispatchMessageW(msg);
+        }
+    }
+}
+
 const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = crate::fast::class_names::PLATFORM_WINDOW;
 
 fn register_platform_window_class() {
@@ -1900,6 +1918,7 @@ unsafe extern "system" fn window_procedure(
         return match WindowsPlatformInner::new(creation_context, dispatcher) {
             Ok(inner) => {
                 let weak = Box::new(Rc::downgrade(&inner));
+                HERE.with(|here| *here.borrow_mut() = Rc::downgrade(&inner));
                 unsafe { set_window_long(hwnd, GWLP_USERDATA, Box::into_raw(weak) as isize) };
                 creation_context.inner = Some(Ok(inner));
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

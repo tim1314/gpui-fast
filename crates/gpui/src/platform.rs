@@ -1272,6 +1272,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn last_key_down_repeated(&self) -> bool {
         false
     }
+    /// Arke: whether text handed over now was made by letting go of Alt after keys of the number
+    /// pad (Alt+0233 on Windows).
+    fn text_is_alt_code(&self) -> bool {
+        false
+    }
     fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
     fn minimize(&self);

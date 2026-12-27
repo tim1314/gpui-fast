@@ -1050,7 +1050,9 @@ mod tests {
                     atlas.remove(&key);
                     let limit = Instant::now() + Duration::from_secs(10);
                     while super::super::IDLE_FLUSHES.get() == before && Instant::now() < limit {
-                        cx.background_executor().timer(Duration::from_millis(50)).await;
+                        cx.background_executor()
+                            .timer(Duration::from_millis(50))
+                            .await;
                     }
                     let count = super::super::IDLE_FLUSHES.get() - before;
                     if count != 1 {

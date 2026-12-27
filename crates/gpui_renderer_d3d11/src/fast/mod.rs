@@ -76,7 +76,11 @@ pub fn set_idle_flush_hook(
     session: &crate::D3D11Session,
     post: impl Fn(Box<dyn FnOnce() -> bool + Send>) + Send + Sync + 'static,
 ) {
-    atlas_pool::install(&session.fast_idle_flush, &session.devices.device_context, post);
+    atlas_pool::install(
+        &session.fast_idle_flush,
+        &session.devices.device_context,
+        post,
+    );
 }
 
 /// The present trace `gpui_windows`' native tests install; `None` outside of them.

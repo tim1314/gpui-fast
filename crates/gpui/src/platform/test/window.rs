@@ -72,6 +72,9 @@ pub(crate) struct TestWindowState {
     /// Arke: what `Window::last_key_down_repeated` answers (set by
     /// `VisualTestContext::simulate_input_method_text`).
     key_down_repeated: bool,
+    /// Arke: what `Window::text_is_alt_code` answers (set by
+    /// `VisualTestContext::simulate_alt_code_text`).
+    text_is_alt_code: bool,
     pub(crate) fast_popup_host: crate::fast::beyond_window::test_host::TestPopupHost,
 }
 
@@ -194,6 +197,7 @@ impl TestWindow {
             external_drag_files: Vec::new(),
             start_external_drag_result: false,
             key_down_repeated: false,
+            text_is_alt_code: false,
             fast_popup_host: Default::default(),
         })))
     }
@@ -430,6 +434,11 @@ impl TestWindow {
         self.0.lock().key_down_repeated = repeated;
     }
 
+    /// Arke: what [`Window::text_is_alt_code`] answers from now on.
+    pub fn set_text_is_alt_code(&self, alt_code: bool) {
+        self.0.lock().text_is_alt_code = alt_code;
+    }
+
     /// How many times the window asked the platform to start moving it
     /// ([`Window::start_window_move`]).
     pub fn window_moves(&self) -> usize {
@@ -574,6 +583,10 @@ impl PlatformWindow for TestWindow {
 
     fn last_key_down_repeated(&self) -> bool {
         self.0.lock().key_down_repeated
+    }
+
+    fn text_is_alt_code(&self) -> bool {
+        self.0.lock().text_is_alt_code
     }
 
     fn is_subpixel_rendering_supported(&self) -> bool {

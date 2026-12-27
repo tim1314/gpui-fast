@@ -58,6 +58,9 @@ pub(crate) struct WindowsWindowState {
     /// Whether the last key message was the keyboard repeating a held key (Arke:
     /// `Window::last_key_down_repeated`).
     pub(crate) last_key_down_repeated: Cell<bool>,
+    /// Arke: whether the last key message was Alt let go, so that a character after it is one of
+    /// the number pad's (Alt+0233).
+    pub(crate) text_is_alt_code: Cell<bool>,
     pub(crate) scale_factor: Cell<f32>,
     pub(crate) restore_from_minimized: Cell<Option<Box<dyn FnMut(RequestFrameOptions)>>>,
 
@@ -196,6 +199,7 @@ impl WindowsWindowState {
             appearance: Cell::new(appearance),
             background_appearance: Cell::new(WindowBackgroundAppearance::Opaque),
             last_key_down_repeated: Cell::new(false),
+            text_is_alt_code: Cell::new(false),
             scale_factor: Cell::new(scale_factor),
             restore_from_minimized: Cell::new(restore_from_minimized),
             min_size,
@@ -1046,6 +1050,10 @@ impl PlatformWindow for WindowsWindow {
         self.state.last_key_down_repeated.get()
     }
 
+    fn text_is_alt_code(&self) -> bool {
+        self.state.text_is_alt_code.get()
+    }
+
     fn is_subpixel_rendering_supported(&self) -> bool {
         true
     }
@@ -1603,7 +1611,12 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         // when asked after the button is released, and deletes that folder once the drop
         // returns. When the list changed, the drag is entered again with it, so the drop sees
         // the real files (and can take them before this returns).
-        if let Some(paths) = unsafe { dropped_paths(idata_obj) }
+        // Arke: unless they aren't there yet and the drop can wait for them, asking in the
+        // background (`drop_effect.rs`, #2596).
+        let waits = crate::drop_effect::drop_may_wait()
+            && self.1.borrow().iter().any(|path| !path.exists());
+        if !waits
+            && let Some(paths) = unsafe { dropped_paths(idata_obj) }
             && *self.1.borrow() != paths
         {
             *self.1.borrow_mut() = paths.clone();
@@ -1620,15 +1633,22 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
         let input = PlatformInput::FileDrop(FileDropEvent::Submit { position });
         crate::drop_effect::dropping(allowed, || {
             let paths = self.1.borrow().clone();
-            if crate::virtual_drop::is_virtual_drop(&paths)
+            if waits
+                || crate::virtual_drop::is_virtual_drop(&paths)
                 || crate::virtual_drop::is_shell_drop(&paths)
             {
-                // Virtual files, or a drop for the shell: the drop handler takes the data object.
+                // Virtual files, files to wait for, or a drop for the shell: the drop handler
+                // takes the data object.
                 crate::virtual_drop::offered_while(idata_obj, || self.handle_drag_drop(input));
             } else {
                 self.handle_drag_drop(input);
             }
         });
+        // Arke: the wait runs once the drop was handled, before it returns to its source, so the
+        // source keeps the files and the app can handle its messages meanwhile.
+        if let Some(wait) = crate::virtual_drop::take_wait() {
+            wait();
+        }
 
         Ok(())
     }

@@ -3704,8 +3704,9 @@ impl Interactivity {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
+                    let wheel_delta = crate::fast::page_wheel::as_page_delta(event.delta);
                     let mut delta = crate::fast::page_wheel::div_delta(
-                        event.delta,
+                        wheel_delta,
                         line_height,
                         hitbox.bounds.size,
                         overflow,
@@ -3759,10 +3760,10 @@ impl Interactivity {
                     ) {
                         return;
                     }
-                    if matches!(event.delta, crate::ScrollDelta::Pages(_)) {
+                    if matches!(wheel_delta, crate::ScrollDelta::Pages(_)) {
                         *scroll_offset = crate::fast::page_wheel::div_offset(
                             *scroll_offset,
-                            event.delta,
+                            wheel_delta,
                             point(delta_x, delta_y),
                             fast_scroll_max,
                         );

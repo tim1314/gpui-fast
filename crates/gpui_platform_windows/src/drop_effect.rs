@@ -59,6 +59,7 @@ thread_local! {
     static ANSWER: Cell<Answer> = const { Cell::new(Answer::Unanswered) };
     static ALLOWED: Cell<DROPEFFECT> = const { Cell::new(ALL) };
     static RIGHT_BUTTON: Cell<bool> = const { Cell::new(false) };
+    static MAY_WAIT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Says what dropping where the cursor is would do (`None`: nothing), while a drag from another
@@ -66,6 +67,17 @@ thread_local! {
 /// of a dispatch wins; outside one it does nothing that lasts.
 pub fn set_drop_effect(effect: Option<DropEffect>) {
     ANSWER.with(|answer| answer.set(effect.map_or(Answer::Nothing, Answer::Effect)));
+}
+
+/// Says, as [`set_drop_effect`] does, whether a drop where the cursor is can start before the
+/// files are there (see the module docs). Not unless said.
+pub fn set_drop_may_wait(may: bool) {
+    MAY_WAIT.with(|cell| cell.set(may));
+}
+
+/// What [`set_drop_may_wait`] said on the last move.
+pub(crate) fn drop_may_wait() -> bool {
+    MAY_WAIT.with(Cell::get)
 }
 
 /// Whether the source of the drag under way allows `effect` (a browser only lets its files be
@@ -102,6 +114,7 @@ pub(crate) fn drag_modifiers(keys: MODIFIERKEYS_FLAGS) -> Modifiers {
 pub(crate) fn ask(allowed: DROPEFFECT, dispatch: impl FnOnce()) -> DROPEFFECT {
     ALLOWED.with(|cell| cell.set(allowed));
     ANSWER.with(|answer| answer.set(Answer::Unanswered));
+    set_drop_may_wait(false);
     dispatch();
     let answer = ANSWER.with(|answer| answer.replace(Answer::Unanswered));
     shown(answer, allowed)
@@ -119,6 +132,7 @@ pub(crate) fn drag_ended() {
     ALLOWED.with(|cell| cell.set(ALL));
     RIGHT_BUTTON.with(|right| right.set(false));
     ANSWER.with(|answer| answer.set(Answer::Unanswered));
+    set_drop_may_wait(false);
 }
 
 /// The effect to show for `answer`. One the source doesn't allow becomes the first it allows
@@ -166,6 +180,17 @@ mod tests {
         assert!(!dragged_with_right_button(), "forgotten after the drop");
         note_button(MODIFIERKEYS_FLAGS(1));
         assert!(!dragged_with_right_button(), "the left button");
+    }
+
+    #[test]
+    fn a_drop_may_wait_only_where_the_last_move_said_so() {
+        ask(ALL, || set_drop_may_wait(true));
+        assert!(drop_may_wait(), "known until the drop");
+        ask(ALL, || {});
+        assert!(!drop_may_wait(), "nothing said on this move");
+        ask(ALL, || set_drop_may_wait(true));
+        dropping(ALL, || {});
+        assert!(!drop_may_wait(), "forgotten after the drop");
     }
 
     #[test]

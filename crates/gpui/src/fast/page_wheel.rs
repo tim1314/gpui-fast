@@ -23,6 +23,25 @@ pub(crate) fn pixel_step(delta: Point<f32>, line_height: Pixels) -> Point<Pixels
     point(line_height * delta.x, line_height * delta.y)
 }
 
+/// A wheel set to scroll one screen at a time sends `u32::MAX` lines a notch
+/// (`WHEEL_PAGESCROLL`) on platforms that don't send it as `ScrollDelta::Pages`. Treat that many
+/// lines as a page: one notch moves one screen, not to the end.
+pub(crate) fn as_page_delta(delta: ScrollDelta) -> ScrollDelta {
+    const PAGE: f32 = u32::MAX as f32;
+    // The least a wheel turns is 1/120 of a notch; no number of lines a user can set comes near
+    // that much of a page.
+    const LEAST: f32 = PAGE / 240.;
+    match delta {
+        ScrollDelta::Lines(lines) if lines.y.abs() >= LEAST => {
+            ScrollDelta::Pages(point(0., lines.y / PAGE))
+        }
+        ScrollDelta::Lines(lines) if lines.x.abs() >= LEAST => {
+            ScrollDelta::Pages(point(lines.x / PAGE, 0.))
+        }
+        other => other,
+    }
+}
+
 pub(crate) fn coalesce_steps(a: Point<f32>, b: Point<f32>) -> Point<f32> {
     let coalesce_axis = |a: f32, b: f32| if a.signum() == b.signum() { a + b } else { b };
     point(coalesce_axis(a.x, b.x), coalesce_axis(a.y, b.y))
@@ -35,6 +54,7 @@ pub(crate) fn div_delta(
     overflow: Point<Overflow>,
     restrict_scroll_to_axis: bool,
 ) -> Point<Pixels> {
+    let delta = as_page_delta(delta);
     if !restrict_scroll_to_axis && matches!(delta, ScrollDelta::Pages(_)) {
         // A wheel step redirected to the only scrollable axis uses that axis's page size.
         match (overflow.x, overflow.y) {
@@ -91,6 +111,7 @@ impl ListWheelScroll {
     }
 
     pub(crate) fn accumulate(&mut self, delta: ScrollDelta) {
+        let delta = as_page_delta(delta);
         if matches!(delta, ScrollDelta::Pages(_)) || matches!(self.delta, ScrollDelta::Pages(_)) {
             // Page steps start from the actual, clamped offset. When another
             // input unit takes over, coalesce that run from the same offset.
@@ -118,6 +139,7 @@ impl ListWheelScroll {
     }
 }
 
+#[cfg(any(feature = "inspector", debug_assertions))]
 pub(crate) fn inspector_depth_delta(delta: ScrollDelta) -> f32 {
     // This should be kept in sync with SCROLL_LINES in x11 platform.
     const SCROLL_LINES: f32 = 3.0;
